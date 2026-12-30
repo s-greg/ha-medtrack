@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.4.0 (unreleased)
+## 1.4.0 (2026-12-30)
 
 - History card: tap a day in **Month**, or a day column in **Week**, for the
   new **Day detail**: every dose of that day with its time, what happened,
