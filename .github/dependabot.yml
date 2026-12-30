@@ -1,0 +1,16 @@
+# Updates arrive as pull requests; CI runs on each one before anything changes.
+# A new pytest-homeassistant-custom-component means testing against a newer
+# Home Assistant release (our minimum is 2026.10): merge it only on purpose.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+    labels: [dependencies]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    labels: [dependencies]
