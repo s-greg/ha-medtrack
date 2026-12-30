@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.0 (unreleased)
+## 1.3.0 (2026-12-30)
 
 - New **MedTrack History** dashboard card with three views: **Week** (every
   dose as a symbol), **Month** (calendar, streak and a line per medication)
