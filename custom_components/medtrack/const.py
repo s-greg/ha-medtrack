@@ -127,6 +127,7 @@ class Source(StrEnum):
     SERVICE = "service"
     SYSTEM = "system"
     CONFIG = "config"
+    MANUAL_CORRECTION = "manual_correction"
 
 
 # --- Scheduling -----------------------------------------------------------------
@@ -135,6 +136,11 @@ SCHEDULE_HORIZON: Final = timedelta(hours=48)
 # "Taken late" is accepted until this long after the scheduled time; resolved
 # doses are also kept in memory this long (for idempotent duplicate taps).
 DOSE_RETENTION: Final = timedelta(hours=24)
+# correct_dose accepts doses scheduled at most this long ago, taken at most
+# CORRECT_TAKEN_BEFORE before and CORRECT_TAKEN_AFTER after their time.
+CORRECTION_WINDOW: Final = timedelta(days=30)
+CORRECT_TAKEN_BEFORE: Final = timedelta(minutes=RANGE_EARLY_TAKE_WINDOW[1])
+CORRECT_TAKEN_AFTER: Final = timedelta(hours=24)
 # After a restart, at most this much downtime is reconstructed.
 MAX_RECOVERY: Final = timedelta(hours=48)
 # Warn when the worst-case pushes per phone per day exceed this (limit is 500).
@@ -207,6 +213,8 @@ SERVICE_SET_STOCK: Final = "set_stock"
 SERVICE_UNDO_LAST: Final = "undo_last"
 SERVICE_GET_HISTORY: Final = "get_history"
 SERVICE_GET_DAY: Final = "get_day"
+SERVICE_CORRECT_DOSE: Final = "correct_dose"
+SERVICE_GET_DAY_DETAIL: Final = "get_day_detail"
 SERVICE_GET_ADHERENCE: Final = "get_adherence"
 SERVICE_REMIND_AT_HOME: Final = "remind_at_home"
 ATTR_DOSE_ID: Final = "dose_id"
@@ -215,6 +223,10 @@ ATTR_AMOUNT: Final = "amount"
 ATTR_START: Final = "start"
 ATTR_END: Final = "end"
 ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
+ATTR_ADJUST_STOCK: Final = "adjust_stock"
+ATTR_DATE: Final = "date"
+ATTR_STATE: Final = "state"
+ATTR_TAKEN_AT: Final = "taken_at"
 ATTR_PERIOD: Final = "period"
 ATTR_OFFSET: Final = "offset"
 

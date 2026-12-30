@@ -3,7 +3,8 @@
 Pure functions: no Home Assistant state, so everything can be tested directly.
 
 How doses are counted (agreed with the owner):
-- The final outcome of a dose counts: an undone action does not.
+- The final outcome of a dose counts: an undone action does not, and a
+  manual correction replaces what was recorded before.
 - on time = taken before the dose was marked missed (state `taken`);
   late = taken after that (state `taken_late`).
 - taken % = (on time + late) / (due - skipped); on-time % has the same base.
@@ -20,7 +21,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from enum import StrEnum
 from statistics import median
@@ -74,7 +75,20 @@ class Outcome:
     time: str  # nominal "HH:MM"
     scheduled_at: str  # ISO 8601, UTC
     state: DoseState
-    at: str | None = None  # when it got this state
+    at: str | None = None  # when it got this state (corrected: when taken)
+    # How it was confirmed; for a corrected dose still the original way.
+    source: str | None = None
+    user_id: str | None = None
+    device: str | None = None  # notify target of the phone
+    reason: str | None = None
+    reminders: int | None = None  # sent; None = not recorded (before 1.4.0)
+    replied: bool = False  # snoozed at least once
+    # When it was first marked missed after its reminders.
+    missed_at: str | None = None
+    # The newest manual correction still in force: when, by whom, from what.
+    corrected_at: str | None = None
+    corrected_by: str | None = None
+    corrected_from: DoseState | None = None
 
     @property
     def is_final(self) -> bool:
@@ -108,27 +122,80 @@ def outcomes_from_history(history: Iterable[Mapping[str, Any]]) -> dict[str, Out
     is of a dose MedTrack had already forgotten (over 24 hours old), so its
     time has passed and, no longer taken, it counts as missed.
     """
-    last: dict[str, tuple[str, str, str]] = {}  # state, at, scheduled_at
+    outcomes: dict[str, Outcome] = {}
+    # What each correction replaced, to restore when it is undone.
+    replaced: dict[str, Outcome | None] = {}
+    started: set[str] = set()  # doses whose reminders ran
     for record in history:
         dose_id = record.get("dose_id")
         if not dose_id:
             continue
-        if record["type"] == "dose":
-            last[dose_id] = (record["state"], record["at"], record["scheduled_at"])
-        elif record["type"] == "undo" and dose_id in last:
-            state = record.get("state") or DoseState.MISSED
-            last[dose_id] = (state, record["at"], last[dose_id][2])
-    outcomes = {}
-    for dose_id, (state, at, scheduled_at) in last.items():
-        sid, day, hhmm = split_dose_id(dose_id)
-        outcomes[dose_id] = Outcome(
-            dose_id=dose_id,
-            medication_id=sid,
-            day=day,
-            time=hhmm,
-            scheduled_at=scheduled_at,
-            state=DoseState(state),
-            at=at,
+        known = outcomes.get(dose_id)
+        if record["type"] == "undo":
+            if (undone := record.get("undone_id")) in replaced:
+                if (before := replaced[undone]) is not None:
+                    outcomes[dose_id] = before
+                else:  # the original record is gone (retention)
+                    outcomes.pop(dose_id, None)
+            elif known is not None:
+                outcomes[dose_id] = replace(
+                    known,
+                    state=DoseState(record.get("state") or DoseState.MISSED),
+                    at=record["at"],
+                    source=record.get("source"),
+                    user_id=record.get("user_id"),
+                    device=None,
+                    reason=None,
+                )
+            continue
+        if record["type"] not in ("dose", "correction"):
+            continue
+        state = DoseState(record["state"])
+        if known is None:
+            sid, day, hhmm = split_dose_id(dose_id)
+            known = Outcome(
+                dose_id=dose_id,
+                medication_id=sid,
+                day=day,
+                time=hhmm,
+                scheduled_at=record["scheduled_at"],
+                state=state,
+            )
+        if record["type"] == "correction":
+            replaced[record["id"]] = outcomes.get(dose_id)
+            outcomes[dose_id] = replace(
+                known,
+                state=state,
+                at=record.get("taken_at") or record["at"],
+                corrected_at=record["at"],
+                corrected_by=record.get("user_id"),
+                corrected_from=DoseState(record["old_state"]),
+            )
+            continue
+        if state == DoseState.PENDING:
+            started.add(dose_id)
+        missed_at = known.missed_at
+        if (
+            state == DoseState.MISSED
+            and missed_at is None
+            and dose_id in started
+            and record.get("reason") is None  # not found out after downtime
+        ):
+            missed_at = record["at"]
+        outcomes[dose_id] = replace(
+            known,
+            state=state,
+            at=record["at"],
+            source=record.get("source"),
+            user_id=record.get("user_id"),
+            device=record.get("device"),
+            reason=record.get("reason"),
+            reminders=record.get("reminders", known.reminders),
+            replied=known.replied or state == DoseState.SNOOZED,
+            missed_at=missed_at,
+            corrected_at=None,
+            corrected_by=None,
+            corrected_from=None,
         )
     return outcomes
 
@@ -473,6 +540,7 @@ def adherence(data: AdherenceData, period: Period, offset: int) -> dict[str, Any
                         "state": o.state.value,
                         "taken_at": o.at if o.minutes is not None else None,
                         "minutes": o.minutes,
+                        "corrected": o.corrected_at is not None,
                     }
                     for o in sorted(
                         doses, key=lambda o: (o.time, *by_name(o.medication_id))

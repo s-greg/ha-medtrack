@@ -95,6 +95,12 @@
     },
     "get_adherence": {
       "service": "mdi:chart-timeline-variant"
+    },
+    "correct_dose": {
+      "service": "mdi:pencil"
+    },
+    "get_day_detail": {
+      "service": "mdi:calendar-today"
     }
   }
 }

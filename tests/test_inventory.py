@@ -151,7 +151,11 @@ async def test_low_stock_alert_once_per_crossing_and_rearms(
                     "tag": f"medtrack_lowstock_{sid}",
                     "group": "medtrack",
                     "push": {"interruption-level": "time-sensitive"},
-                    "action_data": {"medication_id": sid, "alert_id": alert_id},
+                    "action_data": {
+                        "medication_id": sid,
+                        "alert_id": alert_id,
+                        "target": target,
+                    },
                     "actions": [
                         {"action": f"MEDTRACK_REFILL_{sid}", "title": "Refilled"}
                     ],

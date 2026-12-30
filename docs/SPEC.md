@@ -158,7 +158,7 @@ data:
 - Every reminder and the "Missed" notification carry `url`, so tapping the notification body opens the configured page (default: the medication's device page with its Take / Skip / Snooze buttons).
 - Pressing a Take / Skip / Snooze button when there is nothing to act on raises a user-visible error instead of silently doing nothing.
 - Optional `icon: "sfsymbols:..."` on actions (iOS 15+); keep it optional.
-- Parse actions by prefix `MEDTRACK_`, then verb, then dose ID. Prefer `action_data.dose_id` when present, fall back to parsing the identifier.
+- Parse actions by prefix `MEDTRACK_`, then verb, then dose ID. Prefer `action_data.dose_id` when present, fall back to parsing the identifier. `action_data.target` (v1.4.0) is the notify target the notification was sent to: the event itself does not say which phone it came from. It is only stored when it is one of the hub's targets.
 - Send to all targets concurrently. If one target fails, log a warning and continue with the others; never let a notify error break the scheduler.
 - Clearing: `message: clear_notification`, `data: {tag: "medtrack_<dose_id>"}` to every target.
 - **Low stock:** one notification per threshold crossing (not on every dose), tag `medtrack_lowstock_<subentry_id>`, title "Low stock: <name>", message "<stock> <unit> left · about <n> days", hub interruption level, `url` as for reminders. It has a "Refilled" action (`MEDTRACK_REFILL_<subentry_id>`, `action_data: {medication_id, alert_id}`) only when a default refill amount is set; it adds that amount once (a second tap on another phone is ignored) and clears the alert on all phones. Re-arms after stock rises above the threshold (or the threshold is removed); the alert is then cleared from the phones. The "already alerted" flag is persisted, so a restart does not re-alert.
@@ -187,7 +187,7 @@ data:
 | button | `take` | Confirms the pending dose, or an upcoming one within the early-take window; otherwise shows an error |
 | button | `skip` | Skips the pending dose, or an upcoming one within the early-take window; otherwise shows an error |
 | button | `snooze` | Snoozes the pending dose; shows an error when there is none or no snoozes are left |
-| sensor | `last_action` | What Undo would revert: "Taken HH:MM", "Taken late HH:MM", "Skipped HH:MM" (local time of the action), "Refilled +N", or "None". Attributes: record ID, type, at, dose ID, amount |
+| sensor | `last_action` | What Undo would revert: "Taken HH:MM", "Taken late HH:MM", "Skipped HH:MM" (local time of the action), "Refilled +N", "Corrected D Mon HH:MM" (the dose's own date and time), or "None". Attributes: record ID, type, at, dose ID, amount |
 | button | `undo_last` | Same as `medtrack.undo_last`; error when there is nothing to undo |
 | number | `refill_amount` | Box mode, unit = medication unit, whole numbers unless the dose has decimals (like Stock); starts at (and after each refill returns to) the default refill amount, empty without one. Not persisted. Only with stock tracking |
 | button | `refill` | Adds the Refill amount to stock and logs a refill record (§7). Only with stock tracking |
@@ -206,20 +206,23 @@ All target exactly one medication via `device_id` or `entity_id` of one of its e
 | `medtrack.remind_at_home` | `dose_id` optional | Hold the running dose until the hub's person is home (§5.1) |
 | `medtrack.refill` | `amount` optional (default refill amount) | Adds stock, logs a refill record |
 | `medtrack.set_stock` | `amount` required | Stock correction, logged |
-| `medtrack.undo_last` | — | Reverts the medication's last taken/skipped/refill (within 24 h, not by the system), restores stock (unless a stock correction came after it). A reverted dose before its time is scheduled again; inside its reminder window it goes back to `pending` and the reminder is re-sent; otherwise (or if it was taken late, or a newer dose has started) it is `missed` again with its "Taken late" notification. Repeating undo goes further back. `set_stock` is not undoable. Logged as an `undo` record with `undone_id` |
+| `medtrack.undo_last` | — | Reverts the medication's last taken/skipped/refill (within 24 h, not by the system) or manual correction (§16), restores stock (unless a stock correction came after it). A reverted dose before its time is scheduled again; inside its reminder window it goes back to `pending` and the reminder is re-sent; otherwise (or if it was taken late, or a newer dose has started) it is `missed` again with its "Taken late" notification. Repeating undo goes further back. `set_stock` is not undoable. Logged as an `undo` record with `undone_id` |
+| `medtrack.correct_dose` | `dose_id`, `state` (`taken` / `skipped` / `missed`), `taken_at` optional, `adjust_stock` default true; no target | Corrects a finished dose of the last 30 days, see §16 |
+| `medtrack.get_day_detail` | `date`, `config_entry_id` optional (required with several hubs) | **Returns a response** (`SupportsResponse.ONLY`), see §16 |
 | `medtrack.get_history` | `start`, `end` optional, optional medication | **Returns a response** (`SupportsResponse.ONLY`): `{records: [...]}`, oldest first, each record plus `medication` (current name, None if deleted); used by automations and dashboards |
 | `medtrack.get_day` | `config_entry_id` optional (required with several hubs) | **Returns a response** (`SupportsResponse.ONLY`): today's doses of one hub with per-dose `can_take` / `can_skip` / `can_snooze` / `can_undo`, per-medication stock and undo details, refills today, `taken` / `total` and `refresh_at`; used by the dashboard card (§14) |
 | `medtrack.get_adherence` | `period` (`week` / `month` / `14_days`, default week), `offset` (0 = current), `config_entry_id` optional; optional medications as target (the hub device = everything) | **Returns a response** (`SupportsResponse.ONLY`), see §15 |
 
 ## 10. History (Store)
 
-Record: `{id, type: dose|refill|stock_set|undo, medication_id, dose_id?, scheduled_at?, state?, at, user_id?, amount?, source: notification|button|service|system|config}`. `config` marks a stock correction made in the medication form. On a taken dose `amount` is the stock actually used; on an undo it is the stock change and `undone_id` is the reverted record.
+Record: `{id, type: dose|refill|stock_set|undo|correction, medication_id, dose_id?, scheduled_at?, state?, at, user_id?, amount?, source: notification|button|service|system|config|manual_correction, reminders?, device?, reason?}`. Since v1.4.0 a finished dose has `reminders` (number sent) and, when confirmed from a notification, `device` (the notify target of the phone); `reason: downtime` marks a dose found missed after HA was off. Correction records: see §16. `config` marks a stock correction made in the medication form. On a taken dose `amount` is the stock actually used; on an undo it is the stock change and `undone_id` is the reverted record.
 
 - Persist the in-flight state of all pending doses so a restart resumes them.
 - **Startup recovery (never a burst):** per medication, only the most recent dose that is still inside its reminder window is resumed. If a reminder became due while HA was down, the next reminder is sent immediately, otherwise it follows its normal timeline (so a quick reload does not cause an extra reminder). All older doses, and the newest one if its window has passed, are marked `missed` silently (`source: system`, no notifications). At most the last 48 h of downtime are reconstructed.
 - Apply the retention setting at startup and daily at local midnight.
 - Schema version 1 plus a migration hook.
 - Diagnostics (`diagnostics.py`) returning config, stock, running doses and the last 50 history records, with nothing redacted except user IDs and notify target names (owner decision, Phase 0).
+
 
 ## 11. Time handling
 
@@ -290,6 +293,23 @@ Computed from the history store by pure functions in `adherence.py`; nothing ext
 
 **Response:** `start`, `end`, `totals`, `previous`, `change`, `streak` (`current`, `best`), `days` (each with `status` and `doses`: state, `scheduled_at`, `taken_at`, `minutes`), `slots` (medication + time), `by_medication`, `by_time`, `insights`, `medications`, `has_previous`, `history_start`, `refresh_at`.
 
-**Card "MedTrack History"** (`medtrack-history-card.js`, own file with its own hash in the URL): views Week, Month and Timing ("When you took it", 14 days) with previous / next; Month has a medication filter and a tapped day opens its week. The Timing chart draws the reminder period and the "marked missed" line from the settings (interval × max reminders). Symbols, also on the Today card: filled check in the primary colour = on time, amber check = late, error-coloured ring with × = missed, grey ring with dash = skipped. Theme variables only.
+**Card "MedTrack History"** (`medtrack-history-card.js`, own file with its own hash in the URL): views Week, Month and Timing ("When you took it", 14 days) with previous / next; Month has a medication filter. A tapped day opens the day detail (§16). The Timing chart draws the reminder period and the "marked missed" line from the settings (interval × max reminders). Symbols, also on the Today card: filled check in the primary colour = on time, amber check = late, error-coloured ring with × = missed, grey ring with dash = skipped. Theme variables only.
 
 **Weekly summary:** hub options, off by default. Text only, sent to all phones with interruption level `active`, tag `medtrack_summary_<entry_id>`. Covers the last full Monday–Sunday week; on Sunday "your week so far". Nothing is sent for a week without finished doses. A summary that came due while HA was off is sent up to 12 hours later. Tapping opens the summary page with `?medtrack_week=<Monday>`, which makes the card show that week (the card removes the parameter from the address again).
+
+## 16. Day detail and correcting past doses (v1.4.0)
+
+**`medtrack.get_day_detail`** returns every dose of one nominal local day (all medications, deleted ones too), sorted by time and name: state, `resolved_at`, `minutes`, `source`, `device` (phone name), `user` (name), `reason`, `reminders_sent` (null when not recorded), `replied` (snoozed), `corrected` (`at`, `user`, `from`), `can_correct`, `on_time_until`, `stock` (current stock and what a correction would change; null when not tracked), `can_undo`; plus `totals` with `open`. How a dose was confirmed stays the original way after a correction.
+
+**`medtrack.correct_dose`:**
+
+- Only finished doses whose time has passed, up to 30 days after their scheduled time. Running and upcoming doses are refused. Doses of deleted medications can be corrected (they keep counting), without stock and without undo.
+- `taken_at` defaults to the scheduled time; from 3 hours before (the largest early-take window) to 24 hours after it, never in the future.
+- Taken at or before the moment the dose was marked missed = `taken`, later = `taken_late`. Without such a moment (it was never missed, or HA was off) it is the scheduled time + interval × max reminders.
+- `adjust_stock`: becoming taken subtracts one dose (never below 0), no longer being taken adds back what the dose had used. The history decides whether a dose is already off the stock, so it is never subtracted twice.
+- The original records stay. A record is added: `{type: correction, source: manual_correction, dose_id, scheduled_at, old_state, state, taken_at?, amount? (stock change), user_id, at}`. All adherence figures, the summary and the cards use the corrected outcome.
+- No reminders and no `medtrack_dose_*` event: the dose did not happen now. For a dose of the last 24 hours the entities and the Today card follow, and its "Missed" notification is cleared.
+- `undo_last` reverts a correction within 24 hours after it was made: back to exactly what was recorded before, stock included (unless the stock was set after it). Nothing starts reminding again.
+- Errors: `dose_not_in_history`, `dose_not_finished`, `correction_too_old`, `invalid_taken_at`, `correction_unchanged`.
+
+**Card:** a bottom sheet (centred on wide screens), one row per dose. "Correct" opens the form in the row; Save is off while nothing would change. The stock checkbox is on by default and hidden when the stock would not change; when the stock was set after the dose, a line says so. Corrected doses have a small dot in the sheet, the Week grid and the Timing chart.

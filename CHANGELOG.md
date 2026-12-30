@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.4.0 (unreleased)
+
+- History card: tap a day in **Month**, or a day column in **Week**, for the
+  new **Day detail**: every dose of that day with its time, what happened,
+  when and how it was confirmed (which phone, or who on the dashboard) and
+  how many reminders were sent. This replaces "tap a day to open its week".
+- **Correct past doses**, up to 30 days back: did you take a dose but forget
+  to tap Taken? Open the day, tap **Correct**, choose Taken, Skipped or
+  Missed, and the time you took it. The stock can be adjusted with it. All
+  figures use the corrected result, corrected doses get a small dot, and the
+  original record is kept.
+- **Undo** also reverts a correction, for 24 hours after you made it. "Last
+  action" then shows for example "Corrected 25 Dec 21:00".
+- New `medtrack.correct_dose` and `medtrack.get_day_detail` actions.
+- The history now records the number of reminders and the phone a button was
+  tapped on. Doses from before this version show without them.
+
 ## 1.3.0 (2026-12-30)
 
 - New **MedTrack History** dashboard card with three views: **Week** (every

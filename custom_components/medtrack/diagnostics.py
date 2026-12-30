@@ -16,7 +16,7 @@ from homeassistant.core import HomeAssistant
 from .const import CONF_NOTIFY_TARGETS, CONF_PERSON, DIAGNOSTICS_HISTORY, DoseState
 from .coordinator import MedTrackConfigEntry
 
-TO_REDACT = {CONF_NOTIFY_TARGETS, CONF_PERSON, "user_id"}
+TO_REDACT = {CONF_NOTIFY_TARGETS, CONF_PERSON, "user_id", "device"}
 # Home Assistant 2027.1+ also adds our repair issues to diagnostics and redacts
 # these keys in them: "target" is the phone name in the missing-phone repair.
 ISSUE_KEYS_TO_REDACT = {"target"}

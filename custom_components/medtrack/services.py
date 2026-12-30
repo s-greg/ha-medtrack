@@ -30,18 +30,24 @@ import probatio
 
 from .adherence import Period
 from .const import (
+    ATTR_ADJUST_STOCK,
     ATTR_AMOUNT,
     ATTR_CONFIG_ENTRY_ID,
+    ATTR_DATE,
     ATTR_DOSE_ID,
     ATTR_END,
     ATTR_MINUTES,
     ATTR_OFFSET,
     ATTR_PERIOD,
     ATTR_START,
+    ATTR_STATE,
+    ATTR_TAKEN_AT,
     DOMAIN,
     RANGE_SNOOZE_LENGTH,
+    SERVICE_CORRECT_DOSE,
     SERVICE_GET_ADHERENCE,
     SERVICE_GET_DAY,
+    SERVICE_GET_DAY_DETAIL,
     SERVICE_GET_HISTORY,
     SERVICE_REFILL,
     SERVICE_REMIND_AT_HOME,
@@ -51,6 +57,7 @@ from .const import (
     SERVICE_TAKE_DOSE,
     SERVICE_UNDO_LAST,
     ActionVerb,
+    DoseState,
     Source,
 )
 from .coordinator import MedTrackManager
@@ -99,6 +106,29 @@ HISTORY_SCHEMA = probatio.Schema(
 )
 
 DAY_SCHEMA = probatio.Schema({probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string})
+DAY_DETAIL_SCHEMA = probatio.Schema(
+    {
+        probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        probatio.Required(ATTR_DATE): cv.date,
+    }
+)
+CORRECT_SCHEMA = probatio.Schema(
+    {
+        probatio.Required(ATTR_DOSE_ID): cv.string,
+        probatio.Required(ATTR_STATE): probatio.All(
+            probatio.In(
+                [
+                    DoseState.TAKEN.value,
+                    DoseState.SKIPPED.value,
+                    DoseState.MISSED.value,
+                ]
+            ),
+            probatio.Coerce(DoseState),
+        ),
+        probatio.Optional(ATTR_TAKEN_AT): cv.datetime,
+        probatio.Optional(ATTR_ADJUST_STOCK, default=True): cv.boolean,
+    }
+)
 ADHERENCE_SCHEMA = probatio.Schema(
     {
         **TARGET_FIELDS,
@@ -316,6 +346,28 @@ async def _get_day(call: ServiceCall) -> ServiceResponse:
     return _hub(call).day_view()
 
 
+async def _get_day_detail(call: ServiceCall) -> ServiceResponse:
+    """Every dose of one day with how it was confirmed."""
+    return await _hub(call).async_day_detail(call.data[ATTR_DATE])
+
+
+async def _correct_dose(call: ServiceCall) -> None:
+    """Change the outcome of a finished dose. The dose ID names the hub, also
+    for a medication that was deleted."""
+    dose_id = call.data[ATTR_DOSE_ID]
+    for manager in _managers(call.hass).values():
+        if manager.knows_dose(dose_id):
+            await manager.async_correct_dose(
+                dose_id,
+                call.data[ATTR_STATE],
+                taken_at=call.data.get(ATTR_TAKEN_AT),
+                adjust_stock=call.data[ATTR_ADJUST_STOCK],
+                user_id=call.context.user_id,
+            )
+            return
+    raise _error("dose_not_in_history", dose_id=dose_id)
+
+
 async def _get_adherence(call: ServiceCall) -> ServiceResponse:
     """How one hub's doses went in a week, month or 14 days, optionally of
     the targeted medications only. Targeting the hub itself means everything,
@@ -376,6 +428,14 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_GET_DAY,
         _get_day,
         schema=DAY_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    register(DOMAIN, SERVICE_CORRECT_DOSE, _correct_dose, schema=CORRECT_SCHEMA)
+    register(
+        DOMAIN,
+        SERVICE_GET_DAY_DETAIL,
+        _get_day_detail,
+        schema=DAY_DETAIL_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
     register(

@@ -457,6 +457,8 @@ def test_action_descriptions_match_strings() -> None:
             "refill",
             "set_stock",
             "undo_last",
+            "correct_dose",
+            "get_day_detail",
             "get_history",
             "get_adherence",
             "get_day",
@@ -465,8 +467,10 @@ def test_action_descriptions_match_strings() -> None:
     for name, service in services.items():
         assert strings[name]["name"]
         assert strings[name]["description"]
-        # get_day selects a hub with a field; all others target a medication.
-        assert ("target" in service) == (name != "get_day")
+        # These select a hub or a dose with a field; all others target a
+        # medication.
+        no_target = {"get_day", "get_day_detail", "correct_dose"}
+        assert ("target" in service) == (name not in no_target)
         for field in (service or {}).get("fields", {}):
             assert strings[name]["fields"][field]["name"]
             assert strings[name]["fields"][field]["description"]

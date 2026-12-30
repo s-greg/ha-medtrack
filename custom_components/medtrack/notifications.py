@@ -277,6 +277,14 @@ def missing_target_issue_id(entry_id: str, target: str) -> str:
     return f"missing_target_{entry_id}_{target}"
 
 
+def _for_target(payload: dict[str, Any], target: str) -> dict[str, Any]:
+    data = payload.get("data") or {}
+    if "action_data" not in data:
+        return payload
+    action_data = {**data["action_data"], "target": target}
+    return {**payload, "data": {**data, "action_data": action_data}}
+
+
 class Notifier:
     """Sends payloads to all configured phones concurrently.
 
@@ -294,10 +302,14 @@ class Notifier:
         self._targets = tuple(targets)
 
     async def async_send(self, payload: dict[str, Any]) -> None:
-        """Send one payload to every target."""
+        """Send one payload to every target.
+
+        `action_data` gets the target added: iOS sends it back with a tapped
+        button, which is how the history knows on which phone that was.
+        """
         await asyncio.gather(
             *(
-                self._async_send_one(index, target, payload)
+                self._async_send_one(index, target, _for_target(payload, target))
                 for index, target in enumerate(self._targets, start=1)
             )
         )

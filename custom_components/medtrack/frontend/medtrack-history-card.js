@@ -1,10 +1,11 @@
 /**
  * MedTrack History: how the doses of one MedTrack hub went, per week, per
- * month, and "When you took it" (the last 14 days).
+ * month, and "When you took it" (the last 14 days). Tapping a day opens the
+ * "Day detail" sheet, where past doses can be corrected.
  *
  * Served and loaded by the MedTrack integration itself (no build step, no
  * dependencies). All counting is done in Python: the card renders the
- * response of the `medtrack.get_adherence` action.
+ * responses of the `medtrack.get_adherence` and `get_day_detail` actions.
  * It fetches again on load, on navigation, whenever a MedTrack entity
  * changes, when the app comes back to the foreground, and at the response's
  * `refresh_at`.
@@ -94,6 +95,58 @@ const T = {
   noMedications: "No medications yet",
   noMedicationsHint:
     "Add one under Settings \u2192 Devices & services \u2192 MedTrack \u2192 Add medication.",
+  dayDetail: "Day detail",
+  close: "Close",
+  showDoses: (date) => `${date}: show doses`,
+  detail: {
+    counts: (taken, counted) => `${taken} of ${counted} taken`,
+    skipped: (n) => `${n} skipped`,
+    missed: (n) => `${n} missed`,
+    open: (n) => `${n} to come`,
+    none: "No doses on this day",
+    took: (time) => `Taken ${time}`,
+    tookLate: (time) => `Taken late, ${time}`,
+    skippedAt: (time) => `Skipped ${time}`,
+    paused: "Skipped, medication was paused",
+    off: "Missed, Home Assistant was off",
+    onPhone: (name) => `on ${name}`,
+    byNotification: "in the notification",
+    onDashboard: "on the dashboard",
+    onDevicePage: "with the button",
+    byUser: (name) => `by ${name}`,
+    automation: "by an automation",
+    beforeReminder: "before the reminder",
+    nthReminder: (n) => `${n}${["th", "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || "th"}\u00a0reminder`,
+    reminders: (n) => (n === 1 ? "1\u00a0reminder" : `${n}\u00a0reminders`),
+    noReply: "no reply",
+    snoozed: "snoozed",
+    corrected: (day) => `Corrected ${day}`,
+    was: { taken: "was on time", taken_late: "was late", skipped: "was skipped", missed: "was missed" },
+    tooOld: (days) => `Doses can be corrected for ${days} days.`,
+  },
+  correct: "Correct",
+  correctTitle: "Correct this dose",
+  undo: "Undo",
+  choice: { taken: "Taken", skipped: "Skipped", missed: "Missed" },
+  takenAt: "Taken at",
+  takenAtDay: (day) => `Taken at (${day})`,
+  lowerStock: (quantity, now) => `Lower stock by ${quantity} (now ${now})`,
+  raiseStock: (quantity, now) => `Add ${quantity} back to stock (now ${now})`,
+  stockSet: (day) => `You set the stock on ${day}, after this dose. Untick this if it was already right.`,
+  counts: {
+    taken: "Counts as on time",
+    taken_late: "Counts as late",
+    skipped: "Counts as skipped",
+    missed: "Counts as missed",
+  },
+  marked: (counts, day) => `${counts}, marked \u201ccorrected ${day}\u201d in the history.`,
+  same: "This is how the dose is recorded now.",
+  invalidTime: "Enter the time you took it.",
+  futureTime: "This time is still to come.",
+  save: "Save",
+  cancel: "Cancel",
+  changed: "This changed in the meantime.",
+  legendCorrected: "Corrected",
   editorHub: "MedTrack hub",
   editorHubHelper: "Optional when you have only one MedTrack hub.",
   editorVersion: (v) => `Card version ${v}`,
@@ -102,6 +155,7 @@ const T = {
 const ICONS = {
   left: '<path d="m15 5-7 7 7 7"/>',
   right: '<path d="m9 5 7 7-7 7"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>',
   bulb: '<path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',
 };
 
@@ -119,10 +173,13 @@ const SYMBOLS = {
 };
 SYMBOLS.snoozed = SYMBOLS.pending;
 
-const symbol = (state, size = 26, label = "") =>
+// On top of the symbol of a dose that was corrected by hand.
+const CORRECTED = '<circle class="corrected" cx="21.5" cy="4.5" r="4"/>';
+
+const symbol = (state, size = 26, label = "", corrected = false) =>
   `<svg class="symbol" width="${size}" height="${size}" viewBox="0 0 26 26" ${
     label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"'
-  }>${label ? `<title>${esc(label)}</title>` : ""}${SYMBOLS[state] || ""}</svg>`;
+  }>${label ? `<title>${esc(label)}</title>` : ""}${SYMBOLS[state] || ""}${corrected ? CORRECTED : ""}</svg>`;
 
 const esc = (value) =>
   String(value ?? "").replace(
@@ -205,7 +262,12 @@ const STYLE = `
   .grid .med b { display: block; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .grid .med span { font-size: 12px; color: var(--secondary-text-color); }
   .grid .cell { display: flex; justify-content: center; min-height: 26px; }
-  .symbol { display: block; flex: none; }
+  .grid button { align-self: stretch; margin: -6px 1px; padding: 0; border: none; border-radius: 10px; background: none; }
+  .grid [data-action] { cursor: pointer; }
+  @media (hover: hover) { .grid button:hover { background: var(--mt-tile); } }
+  .grid button:active { background: var(--mt-tile); }
+  .symbol { display: block; flex: none; overflow: visible; }
+  .corrected { fill: var(--primary-text-color); stroke: var(--mt-surface, var(--ha-card-background, var(--card-background-color, #fff))); stroke-width: 2; }
   .f-ontime { fill: var(--mt-ontime); } .f-late { fill: var(--mt-late); }
   .s-on, .s-onlate, .s-skipped, .s-missed, .s-late, .s-open { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .s-on { stroke: var(--text-primary-color, #fff); stroke-width: 2.4; } .s-onlate { stroke: rgba(0, 0, 0, 0.8); stroke-width: 2.4; }
@@ -257,6 +319,7 @@ const STYLE = `
   .chart .missband { fill: color-mix(in srgb, var(--mt-missed) 9%, transparent); }
   .chart .limit { stroke: var(--mt-missed); stroke-width: 1.5; stroke-dasharray: 5 4; }
   .chart .halo { stroke: var(--ha-card-background, var(--card-background-color, #fff)); stroke-width: 1.5; }
+  .chart .corrected { stroke-width: 1; }
   .chart .ring { fill: none; stroke: var(--mt-missed); stroke-width: 2; }
   .times { display: grid; grid-template-columns: auto 1fr auto; gap: 10px 12px; align-items: center; font-size: 13px; }
   .times b { font-weight: 600; text-align: right; }
@@ -265,6 +328,49 @@ const STYLE = `
   .empty span { font-size: 14px; color: var(--secondary-text-color); }
   .empty .btn { margin-top: 12px; min-height: 44px; padding: 0 16px; border: 1px solid var(--divider-color); border-radius: 12px; background: none; font-weight: 500; }
   .empty .symbols { display: flex; justify-content: center; gap: 10px; }
+  dialog { --mt-surface: var(--ha-card-background, var(--card-background-color, #fff));
+    box-sizing: border-box; width: 100%; max-width: 560px; max-height: calc(100dvh - 72px - env(safe-area-inset-top, 0px)); margin: auto auto 0; border: none; border-radius: 22px 22px 0 0;
+    padding: 10px 16px calc(20px + env(safe-area-inset-bottom, 0px)); overflow-y: auto; overscroll-behavior: contain; background: var(--mt-surface); color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+  dialog[open] { animation: rise 0.22s ease-out; }
+  @keyframes rise { from { transform: translateY(40px); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { dialog[open] { animation: none; } }
+  .handle { width: 40px; height: 5px; margin: 0 auto 12px; border-radius: 3px; background: color-mix(in srgb, var(--primary-text-color) 28%, transparent); }
+  @media (min-width: 700px) { dialog { margin: auto; max-width: 480px; border-radius: 22px; padding-top: 18px; } .handle { display: none; } }
+  .sheethead { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+  .sheethead h1 { margin: 3px 0; outline: none; }
+  .sheethead .label { margin: 0; }
+  .x { width: 44px; height: 44px; flex: none; padding: 0; border: none; border-radius: 22px; background: var(--mt-tile); display: flex; align-items: center; justify-content: center; }
+  .doses { display: flex; flex-direction: column; gap: 8px; }
+  .dose { border-radius: 12px; border: 1px solid transparent; background: var(--mt-tile); padding: 10px 12px; --mt-surface: color-mix(in srgb, var(--primary-text-color) 6%, var(--ha-card-background, var(--card-background-color, #fff))); }
+  .dose.editing { border-color: var(--mt-ontime); } .dose.editing.missed { border-color: var(--mt-missed); }
+  .dose .row { display: flex; gap: 12px; align-items: center; }
+  .dose .text { flex: 1; min-width: 0; }
+  .dose b { display: block; font-size: 14px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+  .dose .text span { display: block; font-size: 12px; line-height: 1.4; color: var(--secondary-text-color); overflow-wrap: anywhere; }
+  .dose .text span.c-missed { color: color-mix(in srgb, var(--mt-missed) 75%, var(--primary-text-color)); }
+  .dose .side { display: flex; flex-direction: column; gap: 8px; flex: none; }
+  .small { min-height: 36px; padding: 0 12px; border: 1px solid var(--mt-line); border-radius: 18px; background: none; font-size: 13px; font-weight: 500; position: relative; }
+  .small::after { content: ""; position: absolute; inset: -4px; }
+  .form { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--mt-line); }
+  .form strong { font-size: 13px; font-weight: 600; }
+  .choice { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 3px; border-radius: 12px; background: var(--mt-tile); }
+  .choice button { min-height: 40px; padding: 0 4px; border: none; border-radius: 9px; background: none; font-size: 13px; font-weight: 500; }
+  .choice button[aria-pressed="true"] { background: var(--mt-ontime); color: var(--text-primary-color, #fff); font-weight: 700; }
+  .form .time { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--secondary-text-color); }
+  .form .time span { flex: 1; }
+  .form input[type="time"] { font: inherit; font-size: 16px; width: 112px; height: 44px; box-sizing: border-box; margin: 0; padding: 0 8px; border: 1px solid var(--mt-line); border-radius: 10px; background: var(--mt-tile); color: var(--primary-text-color); text-align: center; -webkit-appearance: none; appearance: none; }
+  .form input::-webkit-date-and-time-value { text-align: center; }
+  .form input::-webkit-datetime-edit { width: 100%; text-align: center; }
+  .form .stock { display: flex; gap: 10px; align-items: center; min-height: 32px; font-size: 13px; cursor: pointer; }
+  .form .stock input { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--mt-ontime); }
+  .hint { font-size: 12px; line-height: 1.4; color: var(--secondary-text-color); }
+  .form .hint { min-height: 17px; } .hint.error { color: color-mix(in srgb, var(--mt-missed) 75%, var(--primary-text-color)); }
+  .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .buttons button { min-height: 44px; border: 1px solid var(--mt-line); border-radius: 10px; background: none; font-size: 15px; font-weight: 500; }
+  .buttons .primary { border: none; background: var(--mt-ontime); color: var(--text-primary-color, #fff); font-weight: 700; }
+  .buttons button:disabled { opacity: 0.45; cursor: default; }
+  .foot { margin-top: 12px; text-align: center; }
 `;
 
 class MedTrackHistoryCard extends HTMLElement {
@@ -281,9 +387,16 @@ class MedTrackHistoryCard extends HTMLElement {
     this._seen = new Map();
     this._entityIds = [];
     this._entitiesRef = null;
+    this._detail = null; // the day in the sheet
+    this._form = null; // the correction being made
+    this._sheetSeq = 0;
     this.attachShadow({ mode: "open" });
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card><div id="content"></div></ha-card>`;
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card><div id="content"></div></ha-card><dialog aria-labelledby="day"></dialog>`;
     this._content = this.shadowRoot.getElementById("content");
+    this._sheet = this.shadowRoot.querySelector("dialog");
+    this._sheet.addEventListener("click", (ev) => this._onSheetClick(ev));
+    this._sheet.addEventListener("input", (ev) => this._onSheetInput(ev));
+    this._sheet.addEventListener("close", () => this._sheetClosed());
     this._content.addEventListener("click", (ev) => this._onClick(ev));
     this._content.addEventListener("change", (ev) => {
       if (ev.target.dataset.action !== "filter") return;
@@ -318,6 +431,7 @@ class MedTrackHistoryCard extends HTMLElement {
   setConfig(config) {
     this._config = { ...config };
     this._data = null;
+    if (this._sheet.open) this._sheet.close();
     this._device = "";
     this._slot = "";
     if (this._hass) this._load();
@@ -397,6 +511,7 @@ class MedTrackHistoryCard extends HTMLElement {
 
   async _fetch() {
     if (!this._hass || !this._config) return;
+    if (this._sheet.open && !this._saving) this._dayFetched = this._fetchDay();
     const seq = ++this._seq;
     const request = { view: this._view, offset: this._offset };
     const data = { period: PERIODS[this._view], offset: this._offset };
@@ -463,15 +578,9 @@ class MedTrackHistoryCard extends HTMLElement {
         this._offset = Math.max(0, this._offset + Number(value));
         this._load();
         break;
-      case "day": {
-        // A day in the calendar opens its week.
-        const today = parseDay(this._data.today);
-        const monday = today - ((today.getUTCDay() + 6) % 7) * DAY_MS;
-        this._view = "week";
-        this._offset = Math.max(0, Math.ceil((monday - parseDay(value)) / (7 * DAY_MS)));
-        this._load();
+      case "day":
+        this._openDay(value);
         break;
-      }
       case "slot":
         this._slot = value;
         this._render();
@@ -480,6 +589,345 @@ class MedTrackHistoryCard extends HTMLElement {
         this._load();
         break;
     }
+  }
+
+  // --- Day detail ------------------------------------------------------------------
+
+  _openDay(date) {
+    this._day = date;
+    this._detail = null;
+    this._dayError = null;
+    this._form = null;
+    this._lastSheet = null;
+    this._renderDay();
+    this._sheet.showModal();
+    this._sheet.scrollTop = 0;
+    this._sheet.querySelector("h1").focus();
+    this._fetchDay();
+  }
+
+  _sheetClosed() {
+    this._day = null;
+    this._form = null;
+    this._sheetSeq += 1;
+  }
+
+  _action(service, data, response = false) {
+    return this._hass.callWS({
+      type: "call_service",
+      domain: DOMAIN,
+      service,
+      service_data: data,
+      return_response: response,
+    });
+  }
+
+  async _fetchDay() {
+    const seq = ++this._sheetSeq;
+    const data = { date: this._day };
+    if (this._config.entry_id) data.config_entry_id = this._config.entry_id;
+    try {
+      const result = await this._action("get_day_detail", data, true);
+      if (seq !== this._sheetSeq) return;
+      this._detail = result.response;
+      this._dayError = null;
+    } catch (err) {
+      if (seq !== this._sheetSeq) return;
+      this._dayError = errorText(err);
+    }
+    // Do not close the time picker of the phone.
+    if (this.shadowRoot.activeElement?.type === "time") return;
+    this._renderDay();
+  }
+
+  _dose(id) {
+    return this._detail?.doses.find((d) => d.dose_id === id);
+  }
+
+  _onSheetClick(ev) {
+    if (ev.target === this._sheet) {
+      // The dark area around the sheet.
+      const box = this._sheet.getBoundingClientRect();
+      const inside = ev.clientY >= box.top && ev.clientY <= box.bottom && ev.clientX >= box.left && ev.clientX <= box.right;
+      if (!inside) this._sheet.close();
+      return;
+    }
+    const el = ev.target.closest("[data-action]");
+    if (!el || el.disabled || this._saving) return;
+    const { action, value } = el.dataset;
+    switch (action) {
+      case "close":
+        this._sheet.close();
+        break;
+      case "retry-day":
+        this._fetchDay();
+        break;
+      case "correct": {
+        const dose = this._dose(value);
+        this._form = {
+          id: value,
+          state: "taken",
+          time: this._takenTime(dose) || dose.time,
+          stock: true,
+          error: null,
+        };
+        this._renderDay();
+        this._sheet.querySelector(".form").scrollIntoView({ block: "nearest" });
+        break;
+      }
+      case "choose":
+        this._form.state = value;
+        this._form.error = null;
+        this._renderDay();
+        break;
+      case "cancel": {
+        const { id } = this._form;
+        this._form = null;
+        this._renderDay();
+        this._sheet.querySelector(`[data-action="correct"][data-value="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+        break;
+      }
+      case "save":
+        this._save();
+        break;
+      case "undo-correction":
+        this._undoCorrection(value);
+        break;
+    }
+  }
+
+  _onSheetInput(ev) {
+    if (!this._form) return;
+    if (ev.target.type === "checkbox") this._form.stock = ev.target.checked;
+    if (ev.target.type !== "time") return;
+    // Only these parts: drawing the form again would close the time picker.
+    this._form.time = ev.target.value.slice(0, 5);
+    this._form.error = null;
+    const plan = this._plan(this._dose(this._form.id));
+    const hint = this._sheet.querySelector("#hint");
+    hint.textContent = plan.hint;
+    hint.classList.toggle("error", Boolean(plan.invalid));
+    this._sheet.querySelector("#takenlabel").textContent = plan.label;
+    this._sheet.querySelector('[data-action="save"]').disabled = !plan.valid;
+    this._lastSheet = null;
+  }
+
+  /** "HH:MM" a dose was taken, if it was. */
+  _takenTime(dose) {
+    return dose.minutes == null ? null : dose.resolved_at.slice(11, 16);
+  }
+
+  /**
+   * What saving the form would do. Times are compared as text in Home
+   * Assistant's time zone ("2026-12-25T21:00"), whatever zone the phone is in.
+   */
+  _plan(dose) {
+    const { state, time } = this._form;
+    const today = this._dayMonth(this._detail.now);
+    if (state !== "taken") {
+      const same = dose.state === state;
+      return { valid: !same, hint: same ? T.same : T.marked(T.counts[state], today) };
+    }
+    if (!/^\d\d:\d\d$/.test(time)) return { valid: false, invalid: true, hint: T.invalidTime, label: T.takenAt };
+    const scheduled = dose.scheduled_at;
+    const date = scheduled.slice(0, 10);
+    const shift = (days) => new Date(parseDay(date).getTime() + days * DAY_MS).toISOString().slice(0, 10);
+    const toMinutes = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
+    // A dose of 23:00 "taken at 00:30" was the next day; up to 3 hours early
+    // is still early (also across midnight).
+    const late = toMinutes(time) - toMinutes(scheduled.slice(11, 16));
+    const day = shift(late < -180 ? 1 : late > 1260 ? -1 : 0);
+    const at = `${day}T${time}`;
+    const label = day === date ? T.takenAt : T.takenAtDay(this._dayMonth(day));
+    if (at > this._detail.now.slice(0, 16)) return { valid: false, invalid: true, hint: T.futureTime, label };
+    if (dose.minutes != null && at === dose.resolved_at.slice(0, 16)) return { valid: false, hint: T.same, label, at };
+    // The exact moment also counts when the picker only knows minutes.
+    const result = at <= dose.on_time_until.slice(0, 16) ? "taken" : "taken_late";
+    return { valid: true, hint: T.marked(T.counts[result], today), label, at };
+  }
+
+  _dayMonth(iso) {
+    return this._date(iso.slice(0, 10), { day: "numeric", month: "short" });
+  }
+
+  async _save() {
+    const form = this._form;
+    const dose = this._dose(form.id);
+    const plan = this._plan(dose);
+    if (!plan.valid) return;
+    const data = { dose_id: form.id, state: form.state, adjust_stock: form.stock };
+    if (plan.at && form.state === "taken") data.taken_at = `${plan.at}:00`;
+    await this._change(async () => {
+      await this._action("correct_dose", data);
+      this._form = null;
+    });
+  }
+
+  async _undoCorrection(id) {
+    await this._change(async () => {
+      // Undo reverts the newest action: check that it is still this one.
+      const data = { date: this._day };
+      if (this._config.entry_id) data.config_entry_id = this._config.entry_id;
+      const { response } = await this._action("get_day_detail", data, true);
+      const dose = response.doses.find((d) => d.dose_id === id);
+      if (!dose?.can_undo) throw new Error(T.changed);
+      await this._action("undo_last", { device_id: dose.device_id });
+    });
+  }
+
+  /** Run a change once, show an error in the sheet, then show the result. */
+  async _change(run) {
+    const day = this._day;
+    this._saving = true;
+    this._dayError = null;
+    this._renderDay();
+    let error = null;
+    try {
+      await run();
+    } catch (err) {
+      error = errorText(err);
+    }
+    this._saving = false;
+    if (this._day !== day) {
+      this._fetch(); // the sheet was closed meanwhile
+      return;
+    }
+    if (this._form) this._form.error = error;
+    this._fetch(); // also the sheet
+    await this._dayFetched;
+    if (error && !this._form) {
+      this._dayError = error;
+      this._renderDay();
+    }
+  }
+
+  _renderDay() {
+    const html = this._dayHtml();
+    if (html === this._lastSheet) return;
+    this._lastSheet = html;
+    const focus = this.shadowRoot.activeElement?.dataset;
+    const key = focus?.action && `[data-action="${focus.action}"]${focus.value ? `[data-value="${CSS.escape(focus.value)}"]` : ""}`;
+    const top = this._sheet.scrollTop;
+    this._sheet.innerHTML = html;
+    this._sheet.scrollTop = top;
+    if (this._sheet.open) (key && this._sheet.querySelector(key) || this._sheet.querySelector("h1")).focus({ preventScroll: true });
+  }
+
+  _dayHtml() {
+    const D = T.detail;
+    const detail = this._detail;
+    let title = this._date(this._day, { weekday: "long", day: "numeric", month: "long" });
+    title = title.charAt(0).toUpperCase() + title.slice(1);
+    const t = detail?.totals;
+    const summary = t
+      ? [
+          t.counted && D.counts(t.taken, t.counted),
+          t.skipped && D.skipped(t.skipped),
+          t.missed && D.missed(t.missed),
+          t.open && D.open(t.open),
+        ].filter(Boolean).join(" \u00b7 ")
+      : "";
+    const past = detail?.doses.filter((d) => ["taken", "taken_late", "skipped", "missed"].includes(d.state)) || [];
+    const old = past.length && past.every((d) => !d.can_correct && d.scheduled_at < detail.now);
+    const error = this._dayError ? `<p class="hint error" role="alert">${esc(this._dayError)}</p>` : "";
+    const body = detail
+      ? detail.doses.length
+        ? `<div class="doses">${detail.doses.map((d) => this._doseHtml(d)).join("")}</div>${
+            old ? `<p class="hint foot">${esc(D.tooOld(detail.correction_days))}</p>` : ""
+          }`
+        : `<div class="empty"><span>${esc(D.none)}</span></div>`
+      : this._dayError
+        ? `<div class="empty"><button class="btn" data-action="retry-day">${esc(T.retry)}</button></div>`
+        : `<div class="empty"><span>${esc(T.loading)}</span></div>`;
+    return `<div class="handle" aria-hidden="true"></div>
+      <div class="sheethead"><div><span class="eyebrow">${esc(T.dayDetail)}</span><h1 id="day" tabindex="-1">${esc(title)}</h1><div class="label">${esc(summary)}</div></div>
+        <button class="x" data-action="close" aria-label="${esc(T.close)}">${svg("close", 18)}</button></div>${error}${body}`;
+  }
+
+  /** Where or by whom a dose was confirmed. */
+  _confirmedBy(d) {
+    const D = T.detail;
+    const by = d.user ? ` ${D.byUser(d.user)}` : "";
+    if (d.source === "notification") return d.device ? D.onPhone(d.device) : D.byNotification + by;
+    if (d.source === "button") return D.onDevicePage + by;
+    if (d.source === "service") return d.user ? D.onDashboard + by : D.automation;
+    return "";
+  }
+
+  /** How a dose went, before any correction: "Taken 08:06 on iPhone \u00b7 1st reminder". */
+  _how(d) {
+    const D = T.detail;
+    const n = d.reminders_sent;
+    const reminders = n ? D.reminders(n) : "";
+    if (d.reason === "paused") return D.paused;
+    if (d.state === "missed") {
+      return [
+        d.reason === "downtime" ? D.off : T.state.missed.charAt(0).toUpperCase() + T.state.missed.slice(1),
+        n ? `${reminders}, ${d.replied ? D.snoozed : D.noReply}` : d.replied && D.snoozed,
+      ].filter(Boolean).join(" \u00b7 ");
+    }
+    const time = d.resolved_at?.slice(11, 16);
+    const what = { taken: D.took, taken_late: D.tookLate, skipped: D.skippedAt }[d.state](time);
+    const after = n == null ? "" : !n ? D.beforeReminder : d.state === "taken_late" ? reminders : D.nthReminder(n);
+    return [`${what} ${this._confirmedBy(d)}`.trim(), after].filter(Boolean).join(" \u00b7 ");
+  }
+
+  _doseHtml(d) {
+    const D = T.detail;
+    const lines = [];
+    if (d.corrected) {
+      const what = { taken: D.took, taken_late: D.tookLate }[d.state];
+      const plain = T.state[d.state].charAt(0).toUpperCase() + T.state[d.state].slice(1);
+      lines.push(what ? what(this._takenTime(d)) : plain);
+      const by = d.corrected.user ? ` ${D.byUser(d.corrected.user)}` : "";
+      const n = d.reminders_sent;
+      lines.push(
+        [D.corrected(this._dayMonth(d.corrected.at)) + by, D.was[d.corrected.from], n && D.reminders(n)]
+          .filter(Boolean).join(" \u00b7 "),
+      );
+    } else if (["taken", "taken_late", "skipped", "missed"].includes(d.state)) {
+      lines.push(this._how(d));
+    } else {
+      const text = T.state[d.state].charAt(0).toUpperCase() + T.state[d.state].slice(1);
+      lines.push([text, d.reminders_sent && D.reminders(d.reminders_sent)].filter(Boolean).join(" \u00b7 "));
+    }
+    const editing = this._form?.id === d.dose_id && d.can_correct;
+    const button = (action, label) =>
+      `<button class="small" data-action="${action}" data-value="${esc(d.dose_id)}" aria-label="${esc(`${label}: ${d.time} ${medName(d)}`)}"${this._saving ? " disabled" : ""}>${esc(label)}</button>`;
+    const side = editing
+      ? ""
+      : [d.can_undo && button("undo-correction", T.undo), d.can_correct && button("correct", T.correct)].filter(Boolean).join("");
+    return `<div class="dose${editing ? ` editing ${d.state}` : ""}"><div class="row">${symbol(d.state, 28, "", Boolean(d.corrected))}
+      <div class="text"><b>${esc(d.time)} \u00b7 ${esc(medName(d))}</b>${lines
+        .map((line, i) => `<span${!i && d.state === "missed" ? ' class="c-missed"' : ""}>${esc(line)}</span>`)
+        .join("")}</div>${side ? `<div class="side">${side}</div>` : ""}</div>${editing ? this._formHtml(d) : ""}</div>`;
+  }
+
+  _formHtml(d) {
+    const form = this._form;
+    const plan = this._plan(d);
+    const busy = this._saving ? " disabled" : "";
+    const choices = Object.entries(T.choice)
+      .map(([value, label]) => `<button data-action="choose" data-value="${value}" aria-pressed="${value === form.state}"${busy}>${esc(label)}</button>`)
+      .join("");
+    const time =
+      form.state === "taken"
+        ? `<label class="time"><span id="takenlabel">${esc(plan.label)}</span><input type="time" value="${esc(form.time)}" required${busy}></label>`
+        : "";
+    const key = form.state === "taken" ? "taken" : "not_taken";
+    const change = d.stock?.changes[key];
+    const stock = change
+      ? `<label class="stock"><input type="checkbox"${form.stock ? " checked" : ""}${busy}><span>${esc(
+          (change < 0 ? T.lowerStock : T.raiseStock)(d.stock.change_texts[key], d.stock.stock_text),
+        )}</span></label>${d.stock.set_at ? `<span class="hint">${esc(T.stockSet(this._dayMonth(d.stock.set_at)))}</span>` : ""}`
+      : "";
+    const error = form.error ? `<span class="hint error" role="alert">${esc(form.error)}</span>` : "";
+    return `<div class="form" role="group" aria-label="${esc(T.correctTitle)}"><strong>${esc(T.correctTitle)}</strong>
+      <div class="choice">${choices}</div>${time}${stock}
+      <span class="hint${plan.invalid ? " error" : ""}" id="hint" aria-live="polite">${esc(plan.hint)}</span>${error}
+      <div class="buttons"><button data-action="cancel"${busy}>${esc(T.cancel)}</button><button class="primary" data-action="save"${
+        plan.valid && !this._saving ? "" : " disabled"
+      }>${esc(T.save)}</button></div></div>`;
   }
 
   // --- Rendering ------------------------------------------------------------------
@@ -613,12 +1061,17 @@ class MedTrackHistoryCard extends HTMLElement {
     return `<div class="empty"><span>${esc(T.noDoses)}</span></div>`;
   }
 
-  _weekdays(data, cls = "") {
+  _correctedLegend() {
+    return `<span><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle class="corrected" cx="5" cy="5" r="4" stroke-width="0"/></svg>${esc(T.legendCorrected)}</span>`;
+  }
+
+  _weekdays(data) {
     return data.days
       .slice(0, 7)
-      .map((d) => {
-        const today = cls && d.date === data.today ? " today" : "";
-        return `<span class="wd${today}" aria-hidden="true">${esc(this._date(d.date, { weekday: "narrow" }))}</span>`;
+      .map((d, i) => {
+        const today = d.date === data.today ? " today" : "";
+        const tap = d.date > data.today ? "" : ` data-action="day" data-value="${d.date}"`;
+        return `<span class="wd${today}" style="grid-area:1 / ${i + 2}" aria-hidden="true"${tap}>${esc(this._date(d.date, { weekday: "narrow" }))}</span>`;
       })
       .join("");
   }
@@ -645,25 +1098,37 @@ class MedTrackHistoryCard extends HTMLElement {
     data.days.forEach((day, i) => {
       for (const d of day.doses) byKey.set(`${d.medication_id} ${d.time} ${i}`, d);
     });
+    // Every cell has its place, so that each day can have one button behind
+    // its whole column.
+    const place = (row, column) => `style="grid-area:${row} / ${column}"`;
+    const longDate = (day) => this._date(day.date, { weekday: "long", day: "numeric", month: "long" });
+    const columns = data.days
+      .map((day, i) =>
+        day.date > data.today
+          ? ""
+          : `<button data-action="day" data-value="${day.date}" aria-label="${esc(T.showDoses(longDate(day)))}" style="grid-area:1 / ${i + 2} / span ${data.slots.length + 1}"></button>`,
+      )
+      .join("");
     const rows = data.slots
-      .map((slot) => {
+      .map((slot, n) => {
         const name = medName(slot);
         const cells = data.days
           .map((day, i) => {
             const d = byKey.get(`${slot.medication_id} ${slot.time} ${i}`);
-            if (!d) return '<div class="cell"></div>';
-            const date = this._date(day.date, { weekday: "long", day: "numeric", month: "long" });
-            return `<div class="cell">${symbol(d.state, 26, `${name} ${d.time}, ${date}: ${T.state[d.state]}`)}</div>`;
+            if (!d) return "";
+            const words = T.state[d.state] + (d.corrected ? `, ${T.legendCorrected.toLowerCase()}` : "");
+            const tap = day.date > data.today ? "" : ` data-action="day" data-value="${day.date}"`;
+            return `<div class="cell" ${place(n + 2, i + 2)}${tap}>${symbol(d.state, 26, `${name} ${d.time}, ${longDate(day)}: ${words}`, d.corrected)}</div>`;
           })
           .join("");
-        return `<div class="med"><b title="${esc(name)}">${esc(name)}</b><span>${esc(slot.time)}</span></div>${cells}`;
+        return `<div class="med" ${place(n + 2, 1)}><b title="${esc(name)}">${esc(name)}</b><span>${esc(slot.time)}</span></div>${cells}`;
       })
       .join("");
     const legend = ["taken", "taken_late", "skipped", "missed"]
       .map((s, i) => `<span>${symbol(s, 16)}${esc([T.statOnTime, T.statLate, T.statSkipped, T.statMissed][i])}</span>`)
-      .join("");
+      .join("") + (data.days.some((day) => day.doses.some((d) => d.corrected)) ? this._correctedLegend() : "");
     return `${summary}<div class="rule"></div>
-      <div class="grid"><span></span>${this._weekdays(data, "today")}${rows}</div>
+      <div class="grid">${columns}${this._weekdays(data)}${rows}</div>
       <div class="legend">${legend}</div>${this._insights(data)}`;
   }
 
@@ -770,7 +1235,10 @@ class MedTrackHistoryCard extends HTMLElement {
             })
             .join("")}</div></div>`
         : "";
-    return `${chips}${this._chart(data, doses, chosen, slots)}${tiles}${bars}${this._insights(data)}`;
+    const legend = doses.some((d) => d.corrected && d.state !== "skipped")
+      ? `<div class="legend">${this._correctedLegend()}</div>`
+      : "";
+    return `${chips}${this._chart(data, doses, chosen, slots)}${legend}${tiles}${bars}${this._insights(data)}`;
   }
 
   /** Dots: days from left to right, minutes after the scheduled time upwards. */
@@ -817,15 +1285,24 @@ class MedTrackHistoryCard extends HTMLElement {
     };
     const title = (d, words) =>
       `<title>${esc(`${medName(d)} ${d.time}, ${this._date(d.date, { weekday: "short", day: "numeric", month: "short" })}: ${words}`)}</title>`;
+    // A corrected dose: the same small mark as in the week grid.
+    const marks = []; // drawn last, on top of every dot
+    const mark = (d, cx, cy, r) =>
+      d.corrected && marks.push(`<circle class="corrected" cx="${(cx + r * 0.85).toFixed(1)}" cy="${(cy - r * 0.85).toFixed(1)}" r="2.6"/>`);
+    const words = (d, text) => (d.corrected ? `${text}, ${T.legendCorrected.toLowerCase()}` : text);
     const dots = doses
       .map((d) => {
         if (d.minutes != null) {
           const cy = y(d.minutes);
-          return `<circle class="halo f-${d.state === "taken" ? "ontime" : "late"}" cx="${spot(d, cy).toFixed(1)}" cy="${cy.toFixed(1)}" r="${size}">${title(d, T.afterSchedule(d.minutes))}</circle>`;
+          const cx = spot(d, cy);
+          mark(d, cx, cy, size);
+          return `<circle class="halo f-${d.state === "taken" ? "ontime" : "late"}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${size}">${title(d, words(d, T.afterSchedule(d.minutes)))}</circle>`;
         }
         if (d.state !== "missed") return "";
         const cy = top + band / 2;
-        return `<circle class="ring" cx="${spot(d, cy, 10).toFixed(1)}" cy="${cy}" r="5">${title(d, T.missed)}</circle>`;
+        const cx = spot(d, cy, 10);
+        mark(d, cx, cy, 5);
+        return `<circle class="ring" cx="${cx.toFixed(1)}" cy="${cy}" r="5">${title(d, words(d, T.missed))}</circle>`;
       })
       .join("");
     const labels = data.days
@@ -837,7 +1314,7 @@ class MedTrackHistoryCard extends HTMLElement {
     return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(T.chart)}">
       <rect class="missband" x="${left}" width="${W - left - right}" y="${top}" height="${band}" rx="6"/>
       <text class="miss" x="0" y="${top + band / 2 + 4}">${esc(T.missedBand)}</text>
-      ${reminders}${axis}${dots}${labels}</svg>`;
+      ${reminders}${axis}${dots}${marks.join("")}${labels}</svg>`;
   }
 }
 

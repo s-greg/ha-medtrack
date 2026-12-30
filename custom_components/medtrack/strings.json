@@ -229,6 +229,13 @@
         "month": "Month",
         "14_days": "14 days"
       }
+    },
+    "corrected_state": {
+      "options": {
+        "taken": "Taken",
+        "skipped": "Skipped",
+        "missed": "Missed"
+      }
     }
   },
   "entity": {
@@ -370,7 +377,7 @@
       "message": "{medication}: enter a Refill amount first, or set a Default refill amount in the medication's settings."
     },
     "nothing_to_undo": {
-      "message": "{medication}: nothing to undo. Only doses taken or skipped and refills from the last 24 hours can be undone."
+      "message": "{medication}: nothing to undo. Only doses taken or skipped, refills and corrections from the last 24 hours can be undone."
     },
     "not_a_medication": {
       "message": "Select a MedTrack medication: its device or one of its entities."
@@ -395,6 +402,21 @@
     },
     "single_hub": {
       "message": "There are several MedTrack hubs; select one."
+    },
+    "dose_not_in_history": {
+      "message": "Dose {dose_id} is not in the MedTrack history."
+    },
+    "dose_not_finished": {
+      "message": "{medication}: only a dose that was taken, skipped or missed can be corrected, once its time has passed."
+    },
+    "correction_too_old": {
+      "message": "{medication}: only doses from the last {days} days can be corrected."
+    },
+    "correction_unchanged": {
+      "message": "{medication}: this dose is already recorded like that."
+    },
+    "invalid_taken_at": {
+      "message": "{medication}: the time must be in the past, and between 3 hours before and 24 hours after the scheduled time."
     }
   },
   "services": {
@@ -501,6 +523,42 @@
         "offset": {
           "name": "Periods back",
           "description": "0 is the current period, 1 the one before it, and so on."
+        }
+      }
+    },
+    "correct_dose": {
+      "name": "Correct dose",
+      "description": "Changes the outcome of a dose from the last 30 days, for example when you took it but did not confirm it. The original record is kept. Can be undone for 24 hours with Undo last.",
+      "fields": {
+        "dose_id": {
+          "name": "Dose ID",
+          "description": "The dose to correct, as returned by Get day detail."
+        },
+        "state": {
+          "name": "What happened",
+          "description": "Taken counts as on time up to the moment the dose was marked missed, and as late after that."
+        },
+        "taken_at": {
+          "name": "Taken at",
+          "description": "Optional, only for Taken. Defaults to the scheduled time."
+        },
+        "adjust_stock": {
+          "name": "Adjust stock",
+          "description": "Lowers the stock by the dose when it becomes taken, and adds it back when it no longer is."
+        }
+      }
+    },
+    "get_day_detail": {
+      "name": "Get day detail",
+      "description": "Returns every dose of one day: what happened, when and how it was confirmed, how many reminders were sent, and whether it can be corrected. Used by the MedTrack History card.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hub",
+          "description": "Optional when there is only one MedTrack hub."
+        },
+        "date": {
+          "name": "Date",
+          "description": "The day to show."
         }
       }
     }

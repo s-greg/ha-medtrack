@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Collection
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta, tzinfo
+from datetime import date, datetime, timedelta, tzinfo
 import logging
 from typing import Any
 
@@ -47,9 +47,14 @@ from .adherence import (
     adherence,
     outcomes_from_history,
     period_bounds,
+    split_dose_id,
     summary_text,
+    totals,
 )
 from .const import (
+    CORRECT_TAKEN_AFTER,
+    CORRECT_TAKEN_BEFORE,
+    CORRECTION_WINDOW,
     DEVICE_PAGE_PATH,
     DOMAIN,
     DOSE_RETENTION,
@@ -97,6 +102,7 @@ from .schedule import (
     weekly_moments,
 )
 from .store import StoreData, create_store
+from .targets import notify_target_labels
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -134,6 +140,11 @@ def _local_iso(value: datetime | None) -> str | None:
     if value is None:
         return None
     return dt_util.as_local(value).replace(microsecond=0).isoformat()
+
+
+def _iso_to_local(value: str | None) -> str | None:
+    """A stored UTC time as _local_iso."""
+    return _local_iso(datetime.fromisoformat(value)) if value else None
 
 
 def _round(value: float) -> float:
@@ -647,7 +658,7 @@ class MedTrackManager:
             if not self._in_window(med, newest, now):
                 candidates.append(newest)
             for dose in candidates:
-                self._mark_missed_silently(med, dose, now)
+                self._mark_missed_silently(med, dose, now, reason="downtime")
 
     def _in_window(self, med: Medication, dose: Dose, now: datetime) -> bool:
         """Whether a dose would not yet have become missed by `now`."""
@@ -659,8 +670,12 @@ class MedTrackManager:
             remaining += 1  # the re-send after a snooze does not count
         return now < dose.next_action_at + interval * remaining
 
-    def _mark_missed_silently(self, med: Medication, dose: Dose, now: datetime) -> None:
-        self._transition(med, dose, DoseState.MISSED, now, source=Source.SYSTEM)
+    def _mark_missed_silently(
+        self, med: Medication, dose: Dose, now: datetime, reason: str | None = None
+    ) -> None:
+        self._transition(
+            med, dose, DoseState.MISSED, now, source=Source.SYSTEM, reason=reason
+        )
         expires = dose.scheduled_at + DOSE_RETENTION
         if expires <= now:
             del self.doses[dose.dose_id]
@@ -873,12 +888,14 @@ class MedTrackManager:
         reason: str | None = None,
         amount: float | None = None,
         until: str | None = None,
+        device: str | None = None,
     ) -> None:
         """Change state, fire medtrack_dose_<state> and append a history record.
 
         `amount` is the stock actually used by a taken dose (undo adds it back).
         `until` (snoozed only) is when the reminder comes back: an ISO time,
         or "home" for "Remind me at home"; it is in the event and the record.
+        `device` is the notify target of the phone the button was tapped on.
         """
         extra: dict[str, Any] = {}
         if reason is not None:
@@ -892,6 +909,9 @@ class MedTrackManager:
         dose.until_home = state == DoseState.SNOOZED and until == UNTIL_HOME
         if state not in (DoseState.PENDING, DoseState.SNOOZED, DoseState.SCHEDULED):
             dose.resolved_at = at
+            extra["reminders"] = dose.reminders_sent
+        if device is not None:
+            extra["device"] = device
         self.hass.bus.async_fire(
             f"{EVENT_DOSE_PREFIX}{state}",
             {
@@ -955,10 +975,15 @@ class MedTrackManager:
         ) or ident
         if subentry_id_from_dose_id(dose_id) not in self.medications:
             return  # another hub's dose, or a removed medication
+        target = action_data.get("target") if isinstance(action_data, dict) else None
         self.entry.async_create_task(
             self.hass,
             self.async_handle_action(
-                verb, dose_id, user_id=event.context.user_id, source=Source.NOTIFICATION
+                verb,
+                dose_id,
+                user_id=event.context.user_id,
+                source=Source.NOTIFICATION,
+                device=target if target in self.settings.notify_targets else None,
             ),
             "medtrack notification action",
         )
@@ -986,6 +1011,7 @@ class MedTrackManager:
         user_id: str | None,
         source: Source,
         snooze_minutes: int | None = None,
+        device: str | None = None,
     ) -> bool:
         """Apply Taken / Snooze / Skip to a specific dose.
 
@@ -1004,6 +1030,7 @@ class MedTrackManager:
                 user_id=user_id,
                 source=source,
                 snooze_minutes=snooze_minutes,
+                device=device,
             )
             if changed:
                 await self._async_save()
@@ -1024,6 +1051,7 @@ class MedTrackManager:
         user_id: str | None,
         source: Source,
         snooze_minutes: int | None,
+        device: str | None,
     ) -> bool:
         dose = self.doses.get(dose_id)
         med = self.medications.get(subentry_id_from_dose_id(dose_id))
@@ -1040,7 +1068,14 @@ class MedTrackManager:
             )
             used = self._decrement_stock(med)
             self._transition(
-                med, dose, new_state, now, source=source, user_id=user_id, amount=used
+                med,
+                dose,
+                new_state,
+                now,
+                source=source,
+                user_id=user_id,
+                amount=used,
+                device=device,
             )
             dose.next_action_at = dose.scheduled_at + DOSE_RETENTION
             await self._notifier.async_clear(dose_tag(dose.dose_id))
@@ -1049,7 +1084,13 @@ class MedTrackManager:
 
         if verb == ActionVerb.SKIP and self._can_skip(dose, now):
             self._transition(
-                med, dose, DoseState.SKIPPED, now, source=source, user_id=user_id
+                med,
+                dose,
+                DoseState.SKIPPED,
+                now,
+                source=source,
+                user_id=user_id,
+                device=device,
             )
             dose.next_action_at = dose.scheduled_at + DOSE_RETENTION
             await self._notifier.async_clear(dose_tag(dose.dose_id))
@@ -1427,8 +1468,8 @@ class MedTrackManager:
 
     def _undo_candidate(self, sid: str, now: datetime) -> int | None:
         """Index of the newest record undo_last may revert: a taken, taken late
-        or skipped dose (not by the system) or a refill, at most 24 h old and
-        not undone yet."""
+        or skipped dose (not by the system), a refill or a manual correction,
+        at most 24 h old and not undone yet."""
         undone = {r.get("undone_id") for r in self.history if r["type"] == "undo"}
         cutoff = now - UNDO_WINDOW
         for index in range(len(self.history) - 1, -1, -1):
@@ -1437,7 +1478,7 @@ class MedTrackManager:
                 break  # records are in time order
             if record["medication_id"] != sid or record["id"] in undone:
                 continue
-            if record["type"] == "refill" or (
+            if record["type"] in ("refill", "correction") or (
                 record["type"] == "dose"
                 and record.get("state") in UNDOABLE_STATES
                 and record["source"] != Source.SYSTEM
@@ -1447,7 +1488,7 @@ class MedTrackManager:
 
     def _undo_stock_change(self, sid: str, index: int) -> float | None:
         """How much undoing history record `index` changes the stock: + for a
-        dose, - for a refill (never below 0). None when stock is untouched:
+        dose, - for a refill, the opposite of a correction (never below 0). None when stock is untouched:
         not tracked, nothing used, or corrected (set_stock) after it."""
         record = self.history[index]
         state = self.stock_state.get(sid)
@@ -1459,7 +1500,7 @@ class MedTrackManager:
             for later in self.history[index + 1 :]
         ):
             return None
-        if record["type"] == "refill":
+        if record["type"] in ("refill", "correction"):
             delta = -delta
         return _round(max(state.stock + delta, 0.0) - state.stock) or None
 
@@ -1472,7 +1513,8 @@ class MedTrackManager:
         corrected value is then kept). A reverted dose runs again: before its
         time it waits as scheduled; inside its reminder window reminders
         resume; otherwise (or if it was taken late) it is missed again with
-        its "Taken late" notification.
+        its "Taken late" notification. Undoing a correction brings back what
+        was recorded before it.
         """
         async with self._lock:
             if self._stopped:
@@ -1499,6 +1541,18 @@ class MedTrackManager:
                         med, dose, DoseState(record["state"]), now
                     )
                     fields["state"] = state_after.value
+
+            if record["type"] == "correction":
+                fields["dose_id"] = record["dose_id"]
+                fields["state"] = record["old_state"]
+                before = outcomes_from_history(self.history[:index]).get(
+                    record["dose_id"]
+                )
+                self._set_outcome(
+                    record["dose_id"],
+                    DoseState(record["old_state"]),
+                    before.at if before else None,
+                )
 
             self._add_history(
                 "undo", sid, now, source=source, user_id=user_id, **fields
@@ -1546,6 +1600,285 @@ class MedTrackManager:
             )
         return dose.state
 
+    # --- Manual corrections (spec §16) ------------------------------------------------
+
+    def knows_dose(self, dose_id: str) -> bool:
+        """Whether the history has records of this dose."""
+        return any(record.get("dose_id") == dose_id for record in self.history)
+
+    def _set_outcome(self, dose_id: str, state: DoseState, at: str | None) -> None:
+        """Bring a dose that is still in memory (24 h) in line with its
+        corrected outcome, for the Today card and the entities."""
+        if (dose := self.doses.get(dose_id)) is None:
+            return
+        dose.state = state
+        dose.next_action_at = dose.scheduled_at + DOSE_RETENTION
+        if at is not None:
+            dose.resolved_at = datetime.fromisoformat(at)
+
+    def _can_correct(self, outcome: Outcome, now: datetime) -> bool:
+        """Finished, its time has passed, and at most 30 days ago."""
+        scheduled = datetime.fromisoformat(outcome.scheduled_at)
+        return outcome.is_final and scheduled <= now <= scheduled + CORRECTION_WINDOW
+
+    def _on_time_until(self, outcome: Outcome) -> datetime:
+        """The moment a dose was (or would have been) marked missed: taken up
+        to then is on time. Without a recorded moment (never missed, or Home
+        Assistant was off) it follows from the reminder settings."""
+        if outcome.missed_at is not None:
+            return datetime.fromisoformat(outcome.missed_at)
+        med = self.medications.get(outcome.medication_id)
+        interval = (med and med.reremind_interval) or self.settings.reremind_interval
+        number = (med and med.max_reminders) or self.settings.max_reminders
+        until = datetime.fromisoformat(outcome.scheduled_at) + timedelta(
+            minutes=interval * number
+        )
+        if (
+            outcome.state == DoseState.TAKEN
+            and outcome.at is not None
+            and outcome.corrected_at is None
+        ):  # snoozed or held until home: it was still running then
+            until = max(until, datetime.fromisoformat(outcome.at))
+        return until
+
+    def _correction_stock_change(self, outcome: Outcome, *, taken: bool) -> float:
+        """What a correction does to the stock: minus one dose when it becomes
+        taken, plus what the dose used when it no longer is. 0 = nothing."""
+        sid = outcome.medication_id
+        state = self.stock_state.get(sid)
+        if sid not in self.medications or state is None or state.stock is None:
+            return 0.0
+        if taken == (outcome.state in TAKEN_STATES):
+            return 0.0
+        used = 0.0  # what this dose has taken off the stock so far
+        before: dict[str, float] = {}
+        for record in self.history:
+            if record.get("dose_id") != outcome.dose_id:
+                continue
+            if record["type"] == "undo":
+                used = before.get(record.get("undone_id", ""), 0.0)
+                continue
+            before[record["id"]] = used
+            amount = record.get("amount") or 0.0
+            used += -amount if record["type"] == "correction" else amount
+        used = max(_round(used), 0.0)
+        if not taken:
+            return used
+        if used:
+            return 0.0  # its stock is already off
+        return -min(self.medications[sid].dose_amount, state.stock)
+
+    async def async_correct_dose(
+        self,
+        dose_id: str,
+        state: DoseState,
+        *,
+        taken_at: datetime | None,
+        adjust_stock: bool,
+        user_id: str | None,
+    ) -> None:
+        """Change the outcome of a finished dose of the last 30 days.
+
+        The original record stays; a correction record is added to it. `state`
+        is taken, skipped or missed; whether taken is on time or late follows
+        from `taken_at` (default: the scheduled time).
+        """
+        async with self._lock:
+            if self._stopped:
+                return
+            now = dt_util.utcnow()
+            outcome = outcomes_from_history(self.history).get(dose_id)
+            if outcome is None:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="dose_not_in_history",
+                    translation_placeholders={"dose_id": dose_id},
+                )
+            sid = outcome.medication_id
+            scheduled = datetime.fromisoformat(outcome.scheduled_at)
+            if not self._can_correct(outcome, now):
+                raise self._correction_error(
+                    "correction_too_old"
+                    if now > scheduled + CORRECTION_WINDOW
+                    else "dose_not_finished",
+                    sid,
+                )
+            at: str | None = None
+            if state in TAKEN_STATES:
+                when = dt_util.as_utc(taken_at) if taken_at else scheduled
+                if (
+                    not scheduled - CORRECT_TAKEN_BEFORE
+                    <= when
+                    <= min(now, scheduled + CORRECT_TAKEN_AFTER)
+                ):
+                    raise self._correction_error("invalid_taken_at", sid)
+                state = (
+                    DoseState.TAKEN
+                    if when <= self._on_time_until(outcome)
+                    else DoseState.TAKEN_LATE
+                )
+                at = when.isoformat()
+            if state == outcome.state and (at is None or at == outcome.at):
+                raise self._correction_error("correction_unchanged", sid)
+
+            fields: dict[str, Any] = {}
+            if at is not None:
+                fields["taken_at"] = at
+            change = 0.0
+            if adjust_stock:
+                change = self._correction_stock_change(
+                    outcome, taken=state in TAKEN_STATES
+                )
+            if change and (stock := self.stock_state[sid]).stock is not None:
+                stock.stock = _round(stock.stock + change)
+                fields["amount"] = change
+            self._add_history(
+                "correction",
+                sid,
+                now,
+                source=Source.MANUAL_CORRECTION,
+                user_id=user_id,
+                dose_id=dose_id,
+                scheduled_at=outcome.scheduled_at,
+                old_state=outcome.state.value,
+                state=state.value,
+                **fields,
+            )
+            self._set_outcome(dose_id, state, at)
+            _LOGGER.info("Corrected dose %s to %s", dose_id, state.value)
+            if dose_id in self.doses:
+                # Its "Missed" notification may still offer "Taken late".
+                await self._notifier.async_clear(dose_tag(dose_id))
+            if (med := self.medications.get(sid)) is not None:
+                await self._async_check_low_stock(med)
+            await self._async_save()
+            self._schedule_wakeup(now)
+        self.async_notify_entities()
+
+    def _correction_error(self, key: str, sid: str) -> ServiceValidationError:
+        return ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key=key,
+            translation_placeholders={
+                "medication": self._names.get(sid, "Removed medication"),
+                "days": str(CORRECTION_WINDOW.days),
+            },
+        )
+
+    async def async_day_detail(self, day: date) -> dict[str, Any]:
+        """Every dose of one day with how it was confirmed, for the "Day
+        detail" sheet of the MedTrack History card."""
+        now = dt_util.utcnow()
+        until = local_to_utc(day + timedelta(days=1), "00:00", self.tz)
+        outcomes = sorted(
+            (o for o in self._outcomes(None, now, max(now, until)) if o.day == day),
+            key=lambda o: (
+                o.time,
+                self._names.get(o.medication_id, "\uffff").casefold(),
+            ),
+        )
+        labels = notify_target_labels(self.hass)
+        users: dict[str, str | None] = {}
+        for user_id in {i for o in outcomes for i in (o.user_id, o.corrected_by) if i}:
+            user = await self.hass.auth.async_get_user(user_id)
+            users[user_id] = user.name if user else None
+        dev_reg = dr.async_get(self.hass)
+
+        doses = []
+        for outcome in outcomes:
+            sid = outcome.medication_id
+            med = self.medications.get(sid)
+            own = self.doses.get(outcome.dose_id)
+            device = dev_reg.async_get_device_by_identifier(
+                (DOMAIN, sid), self.entry.entry_id
+            )
+            index = self._undo_candidate(sid, now) if med else None
+            undo = None if index is None else self.history[index]
+            reminders = outcome.reminders
+            if reminders is None and own is not None:
+                reminders = own.reminders_sent
+            can_correct = self._can_correct(outcome, now)
+            doses.append(
+                {
+                    "dose_id": outcome.dose_id,
+                    "medication_id": sid,
+                    "medication": self._names.get(sid),
+                    "removed": med is None,
+                    "device_id": device.id if device else None,
+                    "time": outcome.time,
+                    "scheduled_at": _iso_to_local(outcome.scheduled_at),
+                    "state": outcome.state.value,
+                    "resolved_at": _iso_to_local(outcome.at)
+                    if outcome.is_final
+                    else None,
+                    "minutes": outcome.minutes,
+                    "source": outcome.source,
+                    "reason": outcome.reason,
+                    "user": users.get(outcome.user_id or ""),
+                    "device": labels.get(outcome.device, outcome.device)
+                    if outcome.device
+                    else None,
+                    "reminders_sent": reminders,
+                    "replied": outcome.replied,
+                    "corrected": {
+                        "at": _iso_to_local(outcome.corrected_at),
+                        "user": users.get(outcome.corrected_by or ""),
+                        "from": outcome.corrected_from,
+                    }
+                    if outcome.corrected_at
+                    else None,
+                    "can_correct": can_correct,
+                    "on_time_until": _local_iso(self._on_time_until(outcome))
+                    if can_correct
+                    else None,
+                    "stock": self._correction_stock(outcome) if can_correct else None,
+                    # undo_last on this medication would undo this correction.
+                    "can_undo": undo is not None
+                    and undo["type"] == "correction"
+                    and undo["dose_id"] == outcome.dose_id,
+                }
+            )
+        return {
+            "entry_id": self.entry.entry_id,
+            "date": day.isoformat(),
+            "now": _local_iso(now),
+            "early_take_window": self.settings.early_take_window,
+            "correction_days": CORRECTION_WINDOW.days,
+            "totals": totals(outcomes)
+            | {"open": sum(not outcome.is_final for outcome in outcomes)},
+            "doses": doses,
+        }
+
+    def _correction_stock(self, outcome: Outcome) -> dict[str, Any] | None:
+        """What the stock checkbox of a correction offers (None: no stock)."""
+        sid = outcome.medication_id
+        stock = self.stock(sid) if sid in self.medications else None
+        if stock is None:
+            return None
+        unit = self.medications[sid].unit
+        changes = {
+            key: self._correction_stock_change(outcome, taken=key == "taken")
+            for key in ("taken", "not_taken")
+        }
+        set_since = [
+            record["at"]
+            for record in self.history
+            if record["type"] == "stock_set"
+            and record["medication_id"] == sid
+            and record["at"] > outcome.scheduled_at
+        ]
+        return {
+            "stock": stock,
+            "stock_text": format_amount(stock),
+            "changes": changes,
+            "change_texts": {
+                key: format_quantity(abs(change), unit)
+                for key, change in changes.items()
+            },
+            # The stock was counted after this dose, so may already be right.
+            "set_at": _iso_to_local(set_since[-1]) if set_since else None,
+        }
+
     # --- History --------------------------------------------------------------------
 
     def _apply_retention(self, now: datetime) -> None:
@@ -1571,6 +1904,9 @@ class MedTrackManager:
             return LAST_ACTION_NONE
         if record["type"] == "refill":
             return f"Refilled +{format_amount(record['amount'])}"
+        if record["type"] == "correction":
+            _, day, hhmm = split_dose_id(record["dose_id"])
+            return f"Corrected {day.day} {day:%b} {hhmm}"
         at = dt_util.as_local(datetime.fromisoformat(record["at"]))
         return f"{LAST_ACTION_LABELS[record['state']]} {at:%H:%M}"
 
@@ -1863,7 +2199,9 @@ class MedTrackManager:
             )
 
         undo_dose_ids = {
-            undo["dose_id"] for undo in undo_ids.values() if undo["type"] == "dose"
+            undo["dose_id"]
+            for undo in undo_ids.values()
+            if undo["type"] in ("dose", "correction")
         }
         window = timedelta(minutes=self.settings.early_take_window)
         doses = []
@@ -1919,8 +2257,9 @@ class MedTrackManager:
                     "can_snooze": dose.is_active
                     and not dose.is_held
                     and self._snoozes_left(dose) > 0,
+                    # Includes a dose corrected to missed.
                     "can_undo": dose.dose_id in undo_dose_ids
-                    and dose.state in UNDOABLE_STATES,
+                    and dose.state in {*UNDOABLE_STATES, DoseState.MISSED},
                     "waiting_for_home": dose.is_held,
                     "can_wait_for_home": dose.is_active
                     and not dose.is_held

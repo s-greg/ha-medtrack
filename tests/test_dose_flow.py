@@ -63,6 +63,7 @@ def expected_reminder(
     *,
     snooze: bool = True,
     push: dict | None = None,
+    target: str = TARGETS[0],
 ) -> dict[str, Any]:
     """The exact reminder payload from spec §6 for the test medication."""
     actions: list[dict[str, Any]] = [
@@ -82,7 +83,7 @@ def expected_reminder(
             "tag": f"medtrack_{dose_id}",
             "group": "medtrack",
             "push": push or {"interruption-level": "time-sensitive"},
-            "action_data": {"dose_id": dose_id},
+            "action_data": {"dose_id": dose_id, "target": target},
             "actions": actions,
             "url": device_page(hass, dose_id.split("_")[0]),
         },
@@ -108,7 +109,9 @@ async def test_reminder_fires_at_local_time(
 
     await move_to(hass, freezer, local(2026, 11, 5, 8, 0))
     for target in TARGETS:
-        assert reminders(notify_calls, target) == [expected_reminder(hass, dose_id, 1)]
+        assert reminders(notify_calls, target) == [
+            expected_reminder(hass, dose_id, 1, target=target)
+        ]
     status = hass.states.get("sensor.metformin_status")
     assert status.state == "pending"
     assert status.attributes["dose_id"] == dose_id
@@ -187,6 +190,7 @@ async def test_rereminders_then_missed_then_taken_late(
         },
     }
     for target in TARGETS:
+        missed["data"]["action_data"]["target"] = target
         assert reminders(notify_calls, target) == [missed]
     assert hass.states.get("sensor.metformin_status").state == "missed"
     assert len(missed_events) == 1
@@ -484,8 +488,8 @@ async def test_notify_failure_does_not_stop_other_targets(
     await move_to(hass, freezer, local(2026, 11, 5, 8, 0))
     await move_to(hass, freezer, local(2026, 11, 5, 8, 10))
     assert reminders(notify_calls, TARGETS[1]) == [
-        expected_reminder(hass, dose_id, 1),
-        expected_reminder(hass, dose_id, 2),
+        expected_reminder(hass, dose_id, 1, target=TARGETS[1]),
+        expected_reminder(hass, dose_id, 2, target=TARGETS[1]),
     ]
     assert hass.states.get("sensor.metformin_status").attributes["reminders_sent"] == 2
 

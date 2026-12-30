@@ -174,7 +174,7 @@ Good to know:
 | Taken today | Doses taken today (attribute: due today) |
 | Last action | What Undo would revert, for example "Taken 08:02" |
 | Take, Skip, Snooze | Act on the running dose, or (Take, Skip) on one within the early-take window |
-| Undo last | Reverts the last take, skip or refill (last 24 hours) |
+| Undo last | Reverts the last take, skip, refill or correction (last 24 hours) |
 | Refill amount, Refill | Type an amount and press Refill; only with stock tracking |
 
 The hub device has **Doses due today** and **Doses taken today**.
@@ -231,7 +231,7 @@ How your doses went, in three views. The arrows go to earlier periods.
 
 - **Week:** percentages, and every dose as a symbol per medication and time.
 - **Month:** a calendar, your current streak and a line per medication.
-  Choose one medication under the month's name. Tap a day to open its week.
+  Choose one medication under the month's name.
 - **Timing** ("When you took it"): how long after its time you took each dose
   in the last 14 days, and how well each time of day goes.
 
@@ -242,7 +242,29 @@ type: custom:medtrack-history-card
 entry_id: 01JC...   # optional; only needed with more than one hub
 ```
 
-How it counts:
+### Day detail and correcting a dose
+
+Tap a day in the Month view, or a day column in the Week view, to see every
+dose of that day: what happened, when and how it was confirmed, and how many
+reminders were sent.
+
+<img src="docs/images/history-day-detail-dark.png" alt="Day detail with the form to correct a missed dose" width="260">
+
+Did you take a dose but forget to tap Taken? Tap **Correct** next to it (up to
+30 days back):
+
+1. Choose **Taken**, **Skipped** or **Missed**.
+2. For Taken, set the time you took it. Up to the moment the dose was marked
+   missed it counts as on time, after that as late.
+3. Leave **Lower stock by ...** on if the pill is not off the stock yet. A dose
+   that turns out not to be taken is added back in the same way.
+
+Corrected doses get a small dot. The original record stays in the history.
+**Undo** reverts a correction for 24 hours, in the day detail, on the Today
+card and on the device page; after that you can still correct the dose again.
+
+### How it counts
+
 
 - **On time** is taken before the dose was marked missed (by default 40
   minutes after its time). **Late** is taken after that; it still counts as
@@ -254,7 +276,7 @@ How it counts:
   today joins once all its doses are done.
 - A dose belongs to the day it was scheduled for, also when you take it after
   midnight. Upcoming doses do not count yet. If you undo something, only the
-  final result counts.
+  final result counts; a corrected dose counts as corrected.
 - Days on which a medication was paused, or not added yet, are empty. So are
   doses from more than 48 hours before Home Assistant came back after being
   off: MedTrack does not know what happened to them.
@@ -286,7 +308,7 @@ then opens the card on that week.
 ## Actions
 
 All actions target one medication by its device or one of its entities,
-except `get_day` and `get_adherence`.
+except `correct_dose` and the `get_` actions.
 
 | Action | Fields |
 |---|---|
@@ -297,6 +319,8 @@ except `get_day` and `get_adherence`.
 | `medtrack.refill` | `amount` (optional, default refill amount) |
 | `medtrack.set_stock` | `amount` |
 | `medtrack.undo_last` | |
+| `medtrack.correct_dose` | `dose_id`, `state` (`taken`, `skipped` or `missed`), `taken_at` (optional, default the scheduled time), `adjust_stock` (default on); for doses of the last 30 days |
+| `medtrack.get_day_detail` | `date`, `config_entry_id` (optional with one hub); returns every dose of that day with how it was confirmed, as used by the History card |
 | `medtrack.get_history` | `start`, `end` (optional); returns the records |
 | `medtrack.get_day` | `config_entry_id` (optional with one hub); returns today's doses, refills and stock, as used by the card |
 | `medtrack.get_adherence` | `period` (`week`, `month` or `14_days`), `offset` (0 = current, 1 = the one before, …), `config_entry_id`, all optional; target medications to limit it to those. Returns every dose per day, percentages, streak and statistics, as used by the MedTrack History card |

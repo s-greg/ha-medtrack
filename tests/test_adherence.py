@@ -456,6 +456,7 @@ async def test_action_follows_real_doses(
         "state": "taken",
         "taken_at": "2026-11-05T08:04:00+01:00",
         "minutes": 4,
+        "corrected": False,
     }
     assert states(view) == {
         "2026-11-05 08:00": "taken",

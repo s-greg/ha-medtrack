@@ -153,11 +153,14 @@ async def tap(
     action: str,
     dose_id: str | None = None,
     user_id: str | None = "user-1",
+    target: str | None = None,
 ) -> None:
     """Simulate tapping a notification button on the iPhone."""
     data: dict[str, Any] = {"action": action}
     if dose_id is not None:
         data["action_data"] = {"dose_id": dose_id}
+        if target is not None:
+            data["action_data"]["target"] = target
     hass.bus.async_fire(
         "mobile_app_notification_action", data, context=Context(user_id=user_id)
     )
@@ -237,13 +240,13 @@ async def press(hass: HomeAssistant, entity_id: str) -> None:
 async def medtrack(
     hass: HomeAssistant, service: str, data: dict[str, Any] | None = None
 ) -> Any:
-    """Call a MedTrack action; returns the response of get_history / get_day."""
+    """Call a MedTrack action; returns the response of the get_ actions."""
     return await hass.services.async_call(
         DOMAIN,
         service,
         data or {},
         blocking=True,
-        return_response=service in ("get_history", "get_day"),
+        return_response=service in ("get_history", "get_day", "get_day_detail"),
     )
 
 

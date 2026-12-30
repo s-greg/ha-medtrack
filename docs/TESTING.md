@@ -64,9 +64,17 @@ Assistant first. Use a test medication with times a few minutes ahead.
 - [ ] "MedTrack History" appears in the card picker and loads in the Companion App
 - [ ] Week: last week's symbols match what you remember; ‹ and › work; › is off in the current week
 - [ ] Taking a dose updates the card within a second or two
-- [ ] Month: calendar, streak and per-medication lines; the medication filter works; tapping a day opens its week
+- [ ] Month: calendar, streak and per-medication lines; the medication filter works
 - [ ] Timing: chart readable; the medication buttons filter the dots
 - [ ] Light and dark theme both readable; no sideways scrolling
+
+## Day detail and corrections (v1.4.0)
+- [ ] Tapping a day in Month, and a day column in Week, opens the sheet; × and tapping beside it close it
+- [ ] A dose taken from a notification shows "on <your iPhone's name>", one from the card "on the dashboard by <you>"
+- [ ] Correct a missed dose to Taken: the time picker opens, the hint says on time or late, Save updates the sheet, the percentages and the stock
+- [ ] The corrected dose has a small dot in the sheet, Week and Timing
+- [ ] Undo in the sheet brings the missed dose and the stock back
+- [ ] Doses older than 30 days have no Correct button
 
 ## Weekly summary (v1.3.0)
 - [ ] Configure: turn it on, choose today and a time a few minutes ahead, and the page with your History card

@@ -558,8 +558,9 @@ class MedTrackTodayCard extends HTMLElement {
           if (!d.can_take && !d.can_skip && d.early_from) details.push(T.takeFrom(hhmm(d.early_from)));
         }
     }
-    if (d.can_undo && open) buttons.push(this._button(T.btnUndo, "undo", medAttr));
     const showsAll = cls === "active" || cls === "missed";
+    // On a missed dose: it was corrected to missed.
+    if (d.can_undo && (open || showsAll)) buttons.push(this._button(T.btnUndo, "undo", medAttr));
     if ((open || showsAll) && d.instructions) {
       if (cls === "active") details[0] = `${details[0]} \u00b7 ${d.instructions}`;
       else details.unshift(d.instructions);

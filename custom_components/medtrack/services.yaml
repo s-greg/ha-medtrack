@@ -127,3 +127,40 @@ get_adherence:
           min: 0
           max: 1000
           mode: box
+
+correct_dose:
+  fields:
+    dose_id:
+      required: true
+      selector:
+        text:
+    state:
+      required: true
+      selector:
+        select:
+          options:
+            - taken
+            - skipped
+            - missed
+          translation_key: corrected_state
+    taken_at:
+      required: false
+      selector:
+        datetime:
+    adjust_stock:
+      required: false
+      default: true
+      selector:
+        boolean:
+
+get_day_detail:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: medtrack
+    date:
+      required: true
+      selector:
+        date:
