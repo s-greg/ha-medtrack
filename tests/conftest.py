@@ -11,11 +11,6 @@ from homeassistant.core import Context, HomeAssistant, ServiceCall
 from homeassistant.helpers import device_registry as dr
 from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_fire_time_changed,
-    async_mock_service,
-)
 
 from custom_components.medtrack.const import (
     CONF_ACTIVE,
@@ -41,6 +36,12 @@ from custom_components.medtrack.const import (
     DOMAIN,
     SUBENTRY_MEDICATION,
     WEEKDAYS,
+)
+
+from .ha_common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+    async_mock_service,
 )
 
 TARGETS = ["mobile_app_phone_a", "mobile_app_phone_b"]

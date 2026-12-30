@@ -7,9 +7,10 @@ from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, STATE_OFF, STATE_UNKNO
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.medtrack.const import DOMAIN
+
+from .ha_common import MockConfigEntry
 
 pytestmark = pytest.mark.usefixtures("notify_calls")
 

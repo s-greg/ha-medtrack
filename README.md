@@ -252,10 +252,11 @@ response_variable: history
 ## Good to know
 
 - **Remote access is needed for the buttons.** Tapping Taken, Snooze or Skip
-  sends the answer from the iPhone or iPad to Home Assistant. Away from home that only
-  works through Home Assistant Cloud (Nabu Casa), a reverse proxy, or a VPN
-  that is connected at that moment. If the phone cannot reach Home Assistant,
-  the tap is lost and the reminders keep coming.
+  sends the answer from the iPhone or iPad to Home Assistant. Away from home
+  that only works through Home Assistant Link (formerly Home Assistant Cloud,
+  by Nabu Casa), a reverse proxy, or a VPN that is connected at that moment.
+  If the phone cannot reach Home Assistant, the tap is lost and the reminders
+  keep coming.
 - **The iOS snooze options are not MedTrack's.** iOS adds its own snooze
   choices to every notification. Home Assistant never hears about those, so
   MedTrack keeps reminding. Use MedTrack's own **Snooze** button.

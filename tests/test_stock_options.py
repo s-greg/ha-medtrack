@@ -9,7 +9,6 @@ from homeassistant.const import CONF_NAME, STATE_OFF
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.medtrack.const import (
     CONF_CURRENT_STOCK,
@@ -21,6 +20,7 @@ from custom_components.medtrack.const import (
 from custom_components.medtrack.models import display_precision
 
 from .conftest import MEDICATION_DATA
+from .ha_common import MockConfigEntry
 
 pytestmark = pytest.mark.usefixtures("notify_calls")
 

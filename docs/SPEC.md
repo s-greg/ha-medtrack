@@ -31,7 +31,7 @@ These were checked against the Companion App docs (companion.home-assistant.io) 
 - iOS Action option `authenticationRequired: true` forces the phone to be unlocked before the action runs; `destructive: true` colors it red.
 - The iOS app automatically adds its own *local* snooze actions to every notification. These are invisible to HA. The integration's own "Snooze" button is the one that matters; document this for the user.
 - Rate limit: 500 push notifications per device per day (resets midnight UTC). Critical alerts and notification commands (like `clear_notification`) do not count.
-- Tapping an action requires the phone to reach HA (Nabu Casa, reverse proxy, or VPN). If it cannot, the tap is lost and re-reminders continue. This is expected behavior.
+- Tapping an action requires the phone to reach HA (Home Assistant Link, formerly Home Assistant Cloud by Nabu Casa; reverse proxy; or VPN). If it cannot, the tap is lost and re-reminders continue. This is expected behavior.
 - Native Windows cannot run HA core or `pytest-homeassistant-custom-component` (POSIX-only modules). Development and tests run in WSL2 or a devcontainer.
 
 ## 3. Architecture

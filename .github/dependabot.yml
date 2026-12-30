@@ -1,6 +1,7 @@
 # Updates arrive as pull requests; CI runs on each one before anything changes.
-# A new pytest-homeassistant-custom-component means testing against a newer
-# Home Assistant release (our minimum is 2026.10): merge it only on purpose.
+# pytest-homeassistant in requirements_test.txt is versioned like Home
+# Assistant: a bump means testing against a newer release. Our minimum (2026.10,
+# requirements_test_min.txt) stays on its last toolkit; keep it there.
 version: 2
 updates:
   - package-ecosystem: pip
@@ -8,6 +9,9 @@ updates:
     schedule:
       interval: weekly
     labels: [dependencies]
+    ignore:
+      # Discontinued after Home Assistant 2026.10.4 (our minimum).
+      - dependency-name: pytest-homeassistant-custom-component
 
   - package-ecosystem: github-actions
     directory: "/"

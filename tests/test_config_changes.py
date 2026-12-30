@@ -12,11 +12,6 @@ from homeassistant.core import Event, HomeAssistant, ServiceCall
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 import pytest
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_capture_events,
-    async_fire_time_changed,
-)
 
 from custom_components.medtrack.const import (
     CONF_ACTIVE,
@@ -44,6 +39,11 @@ from .conftest import (
     reset,
     tap,
     use_amsterdam,
+)
+from .ha_common import (
+    MockConfigEntry,
+    async_capture_events,
+    async_fire_time_changed,
 )
 
 Calls = dict[str, list[ServiceCall]]

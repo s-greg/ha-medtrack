@@ -1,0 +1,6 @@
+# Test dependencies for our minimum Home Assistant version, 2026.10.
+# Install with: bash script/install_test_deps.sh requirements_test_min.txt
+# pytest-homeassistant (the official toolkit) starts at 2026.11; for 2026.10
+# only the discontinued pytest-homeassistant-custom-component exists.
+pytest-homeassistant-custom-component==0.13.375  # -> homeassistant==2026.10.4
+ruff==0.17.8

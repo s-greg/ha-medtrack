@@ -27,14 +27,24 @@ jobs:
           category: integration
 
   tests:
-    name: Lint and tests
+    name: Lint and tests (${{ matrix.name }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Our minimum Home Assistant version.
+          - name: HA 2026.10
+            requirements: requirements_test_min.txt
+          # The newest release (pytest-homeassistant, bumped by Dependabot).
+          - name: HA latest
+            requirements: requirements_test.txt
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
       # With Home Assistant's own package_constraints.txt (see the script).
-      - run: bash script/install_test_deps.sh
+      - run: bash script/install_test_deps.sh ${{ matrix.requirements }}
       - run: ruff check . && ruff format --check .
       - run: pytest tests -q

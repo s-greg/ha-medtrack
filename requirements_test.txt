@@ -1,6 +1,9 @@
-# Development/test dependencies (installed inside WSL and in CI, never on HA itself).
-# Install with: bash script/install_test_deps.sh
-# (it adds Home Assistant's own package_constraints.txt for the pinned release,
-# so dependencies such as habluetooth match what that release uses).
-pytest-homeassistant-custom-component==0.13.375  # -> homeassistant==2026.10.4 (our minimum)
+# Test dependencies for the newest Home Assistant release (installed inside
+# WSL and in CI, never on HA itself). Install with:
+#   bash script/install_test_deps.sh
+# (it adds Home Assistant's own package_constraints.txt for that release, so
+# dependencies such as habluetooth match what it uses).
+# pytest-homeassistant is versioned like Home Assistant and pins it exactly.
+# Our minimum (2026.10) is tested with requirements_test_min.txt.
+pytest-homeassistant==2026.12.4
 ruff==0.17.8

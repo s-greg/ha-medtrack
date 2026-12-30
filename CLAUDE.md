@@ -30,6 +30,6 @@ A Home Assistant custom integration (`custom_components/medtrack`) that sends re
 - Do not add third-party Python requirements unless clearly needed; ask first.
 
 ## Commands (inside WSL)
-- Install test dependencies (in an activated venv): `bash script/install_test_deps.sh` (uses HA's own `package_constraints.txt`; never plain `pip install -r requirements_test.txt`)
+- Install test dependencies (in an activated venv): `bash script/install_test_deps.sh` for the newest HA, or `bash script/install_test_deps.sh requirements_test_min.txt` for our minimum (2026.10). It uses HA's own `package_constraints.txt`; never plain `pip install -r requirements_test.txt`. Use a separate venv for each.
 - Tests: `pytest tests -q`
 - Lint: `ruff check . && ruff format --check .`

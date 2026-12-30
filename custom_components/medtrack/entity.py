@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -48,6 +49,17 @@ class MedTrackEntity(Entity):
             )
         )
 
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Opt in to in-place entity ID changes (Home Assistant 2026.11+).
+
+        Nothing here is keyed on the entity ID (the update signal uses the
+        config entry, the manager tracks entity objects), so an entity whose
+        ID is changed keeps working without being removed and added again.
+        Home Assistant 2026.10 never calls this.
+        """
+        super().async_entity_id_changed(old_entity_id)
+
 
 class MedicationEntity(MedTrackEntity):
     """An entity on a medication's device."""
@@ -87,6 +99,12 @@ class MedicationEntity(MedTrackEntity):
         self.async_on_remove(
             self._manager.async_register_entity(self._subentry_id, self)
         )
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Opt in here too: Home Assistant requires it in every class (or a
+        subclass of it) that has its own async_added_to_hass."""
+        super().async_entity_id_changed(old_entity_id)
 
 
 class HubEntity(MedTrackEntity):

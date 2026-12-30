@@ -8,10 +8,6 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 import pytest
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_capture_events,
-)
 
 from custom_components.medtrack.const import (
     CONF_HOME_FALLBACK,
@@ -31,6 +27,10 @@ from .conftest import (
     reset,
     start_hub,
     tap,
+)
+from .ha_common import (
+    MockConfigEntry,
+    async_capture_events,
 )
 
 Calls = dict[str, list[ServiceCall]]

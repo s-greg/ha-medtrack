@@ -10,7 +10,6 @@ from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 import pytest
-from pytest_homeassistant_custom_component.common import async_capture_events
 
 from custom_components.medtrack.const import (
     CONF_ACTIVE,
@@ -34,6 +33,7 @@ from .conftest import (
     reset,
     start_hub,
 )
+from .ha_common import async_capture_events
 
 Calls = dict[str, list[ServiceCall]]
 

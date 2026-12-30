@@ -14,7 +14,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.medtrack.const import (
     CONF_CRITICAL_VOLUME,
@@ -31,6 +30,7 @@ from custom_components.medtrack.const import (
 )
 
 from .conftest import HUB_OPTIONS, MEDICATION_DATA, TARGETS
+from .ha_common import MockConfigEntry
 
 # --- Hub flow ---------------------------------------------------------------
 

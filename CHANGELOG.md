@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Changing a MedTrack entity ID (Settings → Entities) is now done in place on
+  Home Assistant 2026.11 and newer, as Home Assistant asks of integrations
+  before 2027.11. Nothing changes for you; the entity keeps working.
+- Diagnostics on Home Assistant 2027.1 and newer hide the phone name in the
+  "notify target missing" repair.
+- README: Home Assistant Cloud is now called Home Assistant Link.
+- Tested on Home Assistant 2026.10, 2026.11 and 2026.12. The minimum stays
+  2026.10.
+
 ## 1.2.0 (2026-11-15)
 
 - New **Remind me at home** (requested in issue #1): link the hub to a

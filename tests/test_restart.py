@@ -4,10 +4,6 @@ from __future__ import annotations
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant, ServiceCall
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_capture_events,
-)
 
 from custom_components.medtrack.const import CONF_TIMES
 
@@ -21,6 +17,10 @@ from .conftest import (
     sent,
     tap,
     use_amsterdam,
+)
+from .ha_common import (
+    MockConfigEntry,
+    async_capture_events,
 )
 
 Calls = dict[str, list[ServiceCall]]
