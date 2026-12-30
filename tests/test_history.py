@@ -6,10 +6,14 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import Context, HomeAssistant, ServiceCall
 from homeassistant.helpers.redact import REDACTED
 
-from custom_components.medtrack.const import CONF_HISTORY_RETENTION, CONF_NOTIFY_TARGETS
+from custom_components.medtrack.const import (
+    CONF_HISTORY_RETENTION,
+    CONF_NOTIFY_TARGETS,
+    DOMAIN,
+)
 from custom_components.medtrack.diagnostics import async_get_config_entry_diagnostics
 
-from .conftest import TARGETS, history, local, medtrack, move_to, press, start_hub
+from .conftest import TARGETS, history, local, medtrack, move_to, press, start_hub, tap
 
 Calls = dict[str, list[ServiceCall]]
 
@@ -103,3 +107,40 @@ async def test_diagnostics(
     text = str(diag)
     assert "user-secret" not in text
     assert not any(target in text for target in TARGETS)
+
+
+async def test_diagnostics_hide_the_phone_of_each_confirmation(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    notify_calls: dict[str, list[ServiceCall]],
+) -> None:
+    """History records keep the phone and user of a confirmation, also after a
+    correction; the diagnostics file shows neither."""
+    entry, sid = await start_hub(hass, freezer)
+    await move_to(hass, freezer, local(2026, 11, 5, 8, 0))
+    dose_id = f"{sid}_20261105_0800"
+    await tap(
+        hass,
+        f"MEDTRACK_TAKEN_{dose_id}",
+        dose_id=dose_id,
+        user_id="user-secret",
+        target=TARGETS[1],
+    )
+    await hass.services.async_call(
+        DOMAIN,
+        "correct_dose",
+        {"dose_id": dose_id, "state": "skipped"},
+        blocking=True,
+        context=Context(user_id="user-secret"),
+    )
+    taken, correction = history(entry)[-2:]
+    assert (taken["device"], taken["user_id"]) == (TARGETS[1], "user-secret")
+    assert correction["user_id"] == "user-secret"
+
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    taken, correction = diagnostics["history"][-2:]
+    assert taken["device"] == taken["user_id"] == REDACTED
+    assert correction["user_id"] == REDACTED
+    text = str(diagnostics)
+    for secret in (*TARGETS, "user-secret"):
+        assert secret not in text
