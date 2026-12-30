@@ -19,13 +19,19 @@ Companion App.
   undo and a `get_history` action for dashboards and automations.
 - A **MedTrack Today** dashboard card with today's doses, Taken, Snooze,
   Skip, Undo and Refill.
+- A **MedTrack History** card: your week, your month and when you took each
+  dose. Optional **weekly summary** notification.
 - Everything is set up in the UI; no YAML.
 
-## Dashboard card
+## Dashboard cards
 
 | Light theme | Dark theme |
 |---|---|
 | <img src="docs/images/card-light.png" alt="MedTrack Today card" width="300"> | <img src="docs/images/card-dark.png" alt="MedTrack Today card in dark theme" width="300"> |
+
+| Week | Month | When you took it |
+|---|---|---|
+| <img src="docs/images/history-week-dark.png" alt="MedTrack History card, week view" width="260"> | <img src="docs/images/history-month-light.png" alt="MedTrack History card, month view" width="260"> | <img src="docs/images/history-timing-dark.png" alt="MedTrack History card, when you took it" width="260"> |
 
 > [!WARNING]
 > Do not rely on MedTrack as your only reminder for critical medication. If
@@ -103,6 +109,9 @@ Home Assistant configuration and restart.
 | Person (for "Remind me at home") | Optional; see [Remind me at home](#remind-me-at-home) |
 | Offer "Remind me at home" | Show the button while the person is away (default on) |
 | Remind anyway after | Hours a dose waits for you to get home at most (1–24, default 4) |
+| Weekly summary notification | A short summary of your week (default off); see [Weekly summary](#weekly-summary) |
+| Summary day / Summary time | Default Monday 09:00 |
+| Page to open from the summary | The dashboard with your MedTrack History card; empty: the page for reminders |
 
 **Medications:** on the MedTrack integration page select **Add medication**.
 Name, dose amount and unit (for example 2 tablet), times, days and optional
@@ -183,8 +192,9 @@ today") and a banner when a medication runs low.
   **Skip**.
 - Tap an upcoming dose to **Take early** or **Skip** it (within the
   early-take window).
-- A missed dose offers **Taken late**. Doses taken late get an amber
-  check, so they stand out from doses taken on time.
+- A missed dose offers **Taken late**.
+- The symbols: a filled check is taken on time, an amber check is taken
+  late, a red ring with × is missed, a grey ring with a dash is skipped.
 - Tap a taken or skipped dose, or a refill, to **Undo** it (with a
   confirmation).
 - **Refill** opens a dialog prefilled with the default refill amount.
@@ -215,10 +225,68 @@ own, because every version has its own address.
 > still show it: reload the page once Home Assistant has finished starting
 > (on iPhone: pull down on the dashboard).
 
+## Dashboard card: MedTrack History
+
+How your doses went, in three views. The arrows go to earlier periods.
+
+- **Week:** percentages, and every dose as a symbol per medication and time.
+- **Month:** a calendar, your current streak and a line per medication.
+  Choose one medication under the month's name. Tap a day to open its week.
+- **Timing** ("When you took it"): how long after its time you took each dose
+  in the last 14 days, and how well each time of day goes.
+
+Add it like the Today card: **Add card** → **MedTrack History**, or in YAML:
+
+```yaml
+type: custom:medtrack-history-card
+entry_id: 01JC...   # optional; only needed with more than one hub
+```
+
+How it counts:
+
+- **On time** is taken before the dose was marked missed (by default 40
+  minutes after its time). **Late** is taken after that; it still counts as
+  taken.
+- **Taken %** = (on time + late) ÷ (due − skipped). A skipped dose does not
+  count against you.
+- **Streak** = days in a row without a missed dose. Late and skipped doses
+  do not break it. Days without doses neither add to it nor break it, and
+  today joins once all its doses are done.
+- A dose belongs to the day it was scheduled for, also when you take it after
+  midnight. Upcoming doses do not count yet. If you undo something, only the
+  final result counts.
+- Days on which a medication was paused, or not added yet, are empty. So are
+  doses from more than 48 hours before Home Assistant came back after being
+  off: MedTrack does not know what happened to them.
+- Deleted medications keep counting in the periods in which you took them.
+  Those deleted before v1.3.0 are shown as "Removed medication", because
+  their name was not kept.
+- The comparison with the period before is only shown when that whole period
+  is in the history, with at least 5 doses in each.
+- Observations such as "3 of the 5 late doses were at 21:00" only appear when
+  the doses show a clear pattern. They are not medical advice.
+
+With **History retention** set, older periods disappear with their history.
+
+## Weekly summary
+
+Off by default. Turn on **Weekly summary notification** under **Configure** to
+get one quiet notification a week on the phones of the hub, for example:
+
+> **MedTrack · your week**<br>
+> 32 of 34 doses taken (94%). 5 late, 1 skipped, 2 missed, both on Friday evening.
+
+It covers the last full week, Monday to Sunday. Choose **Sunday** as the day
+to get "your week so far" instead. In a week without doses nothing is sent.
+
+Set **Page to open from the summary** to the dashboard with your MedTrack
+History card (for example `/lovelace/medication`): tapping the notification
+then opens the card on that week.
+
 ## Actions
 
 All actions target one medication by its device or one of its entities,
-except `get_day`.
+except `get_day` and `get_adherence`.
 
 | Action | Fields |
 |---|---|
@@ -231,6 +299,7 @@ except `get_day`.
 | `medtrack.undo_last` | |
 | `medtrack.get_history` | `start`, `end` (optional); returns the records |
 | `medtrack.get_day` | `config_entry_id` (optional with one hub); returns today's doses, refills and stock, as used by the card |
+| `medtrack.get_adherence` | `period` (`week`, `month` or `14_days`), `offset` (0 = current, 1 = the one before, …), `config_entry_id`, all optional; target medications to limit it to those. Returns every dose per day, percentages, streak and statistics, as used by the MedTrack History card |
 
 Events for automations: `medtrack_dose_pending`, `medtrack_dose_snoozed`,
 `medtrack_dose_taken`, `medtrack_dose_taken_late`, `medtrack_dose_skipped`,

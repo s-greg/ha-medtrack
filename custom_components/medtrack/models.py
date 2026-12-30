@@ -30,9 +30,13 @@ from .const import (
     CONF_REQUIRE_UNLOCK,
     CONF_REREMIND_INTERVAL,
     CONF_SNOOZE_LENGTH,
+    CONF_SUMMARY_DAY,
+    CONF_SUMMARY_PATH,
+    CONF_SUMMARY_TIME,
     CONF_TAP_PATH,
     CONF_TIMES,
     CONF_UNIT,
+    CONF_WEEKLY_SUMMARY,
     DEFAULT_CRITICAL_VOLUME,
     DEFAULT_EARLY_TAKE_WINDOW,
     DEFAULT_HISTORY_RETENTION,
@@ -44,6 +48,9 @@ from .const import (
     DEFAULT_REQUIRE_UNLOCK,
     DEFAULT_REREMIND_INTERVAL,
     DEFAULT_SNOOZE_LENGTH,
+    DEFAULT_SUMMARY_DAY,
+    DEFAULT_SUMMARY_TIME,
+    DEFAULT_WEEKLY_SUMMARY,
     CriticalMode,
     DoseState,
 )
@@ -69,6 +76,11 @@ class HubSettings:
     person: str | None = None
     home_reminder: bool = DEFAULT_HOME_REMINDER
     home_fallback: int = DEFAULT_HOME_FALLBACK
+    # Weekly summary notification: when, and the page it opens (None = tap_path).
+    weekly_summary: bool = DEFAULT_WEEKLY_SUMMARY
+    summary_day: str = DEFAULT_SUMMARY_DAY
+    summary_time: str = DEFAULT_SUMMARY_TIME
+    summary_path: str | None = None
 
     @property
     def home_hold_enabled(self) -> bool:
@@ -105,6 +117,12 @@ class HubSettings:
             person=str(options.get(CONF_PERSON) or "").strip() or None,
             home_reminder=bool(options.get(CONF_HOME_REMINDER, DEFAULT_HOME_REMINDER)),
             home_fallback=int(options.get(CONF_HOME_FALLBACK, DEFAULT_HOME_FALLBACK)),
+            weekly_summary=bool(
+                options.get(CONF_WEEKLY_SUMMARY, DEFAULT_WEEKLY_SUMMARY)
+            ),
+            summary_day=str(options.get(CONF_SUMMARY_DAY, DEFAULT_SUMMARY_DAY)),
+            summary_time=str(options.get(CONF_SUMMARY_TIME, DEFAULT_SUMMARY_TIME)),
+            summary_path=str(options.get(CONF_SUMMARY_PATH) or "").strip() or None,
         )
 
 

@@ -59,3 +59,17 @@ Assistant first. Use a test medication with times a few minutes ahead.
 - [ ] An action that is not possible shows a message at the bottom of the screen
 - [ ] Acting from a notification or the device page updates the card within a second or two
 - [ ] Light and dark theme both readable; works on the iPhone without sideways scrolling
+
+## Dashboard card (MedTrack History, v1.3.0)
+- [ ] "MedTrack History" appears in the card picker and loads in the Companion App
+- [ ] Week: last week's symbols match what you remember; ‹ and › work; › is off in the current week
+- [ ] Taking a dose updates the card within a second or two
+- [ ] Month: calendar, streak and per-medication lines; the medication filter works; tapping a day opens its week
+- [ ] Timing: chart readable; the medication buttons filter the dots
+- [ ] Light and dark theme both readable; no sideways scrolling
+
+## Weekly summary (v1.3.0)
+- [ ] Configure: turn it on, choose today and a time a few minutes ahead, and the page with your History card
+- [ ] The notification arrives at that time, quietly, on every phone
+- [ ] Tapping it opens the card on the week of the summary, also when the app was closed
+- [ ] Put the day and time back (default Monday 09:00), or turn it off

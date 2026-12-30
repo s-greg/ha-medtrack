@@ -19,7 +19,11 @@
           "tap_path": "Page to open when tapping a reminder",
           "person": "Person (for “Remind me at home”)",
           "home_reminder": "Offer “Remind me at home”",
-          "home_fallback": "Remind anyway after"
+          "home_fallback": "Remind anyway after",
+          "weekly_summary": "Weekly summary notification",
+          "summary_day": "Summary day",
+          "summary_time": "Summary time",
+          "summary_path": "Page to open from the summary"
         },
         "data_description": {
           "notify_targets": "Companion App notify services. Every reminder goes to all selected phones.",
@@ -34,7 +38,10 @@
           "tap_path": "Optional. A Home Assistant path such as /lovelace/medication. Leave empty to open the medication's device page, where its Take, Skip and Snooze buttons are.",
           "person": "Optional. The person whose home or away state is used. When this person is away, reminders get a “Remind me at home” button; MedTrack then waits and reminds again when they are home. Needs the Companion App's location permission set to Always.",
           "home_reminder": "Show the “Remind me at home” button on reminders while the person is away.",
-          "home_fallback": "A dose waiting for you to get home is reminded again after this many hours, even if you are not home yet."
+          "home_fallback": "A dose waiting for you to get home is reminded again after this many hours, even if you are not home yet.",
+          "weekly_summary": "Sends the phones above a short summary of the week: doses taken, late, skipped and missed.",
+          "summary_day": "The summary covers the last full week, Monday to Sunday. On Sunday it covers this week so far.",
+          "summary_path": "Optional. The dashboard with your MedTrack History card, such as /lovelace/medication. It opens on the week of the summary. Leave empty to use the page for reminders."
         }
       }
     },
@@ -64,7 +71,11 @@
           "tap_path": "Page to open when tapping a reminder",
           "person": "Person (for “Remind me at home”)",
           "home_reminder": "Offer “Remind me at home”",
-          "home_fallback": "Remind anyway after"
+          "home_fallback": "Remind anyway after",
+          "weekly_summary": "Weekly summary notification",
+          "summary_day": "Summary day",
+          "summary_time": "Summary time",
+          "summary_path": "Page to open from the summary"
         },
         "data_description": {
           "notify_targets": "Companion App notify services. Every reminder goes to all selected phones.",
@@ -79,7 +90,10 @@
           "tap_path": "Optional. A Home Assistant path such as /lovelace/medication. Leave empty to open the medication's device page, where its Take, Skip and Snooze buttons are.",
           "person": "Optional. The person whose home or away state is used. When this person is away, reminders get a “Remind me at home” button; MedTrack then waits and reminds again when they are home. Needs the Companion App's location permission set to Always.",
           "home_reminder": "Show the “Remind me at home” button on reminders while the person is away.",
-          "home_fallback": "A dose waiting for you to get home is reminded again after this many hours, even if you are not home yet."
+          "home_fallback": "A dose waiting for you to get home is reminded again after this many hours, even if you are not home yet.",
+          "weekly_summary": "Sends the phones above a short summary of the week: doses taken, late, skipped and missed.",
+          "summary_day": "The summary covers the last full week, Monday to Sunday. On Sunday it covers this week so far.",
+          "summary_path": "Optional. The dashboard with your MedTrack History card, such as /lovelace/medication. It opens on the week of the summary. Leave empty to use the page for reminders."
         }
       }
     },
@@ -207,6 +221,13 @@
         "fri": "Friday",
         "sat": "Saturday",
         "sun": "Sunday"
+      }
+    },
+    "period": {
+      "options": {
+        "week": "Week",
+        "month": "Month",
+        "14_days": "14 days"
       }
     }
   },
@@ -462,6 +483,24 @@
         "config_entry_id": {
           "name": "Hub",
           "description": "Optional when there is only one MedTrack hub."
+        }
+      }
+    },
+    "get_adherence": {
+      "name": "Get adherence",
+      "description": "Returns how the doses of a week, month or the last 14 days went: per day and dose, percentages, streak, and statistics per medication and time of day. Select medications, or nothing for all of them. Used by the MedTrack History card.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hub",
+          "description": "Optional when there is only one MedTrack hub."
+        },
+        "period": {
+          "name": "Period",
+          "description": "The length of the period. Weeks start on Monday."
+        },
+        "offset": {
+          "name": "Periods back",
+          "description": "0 is the current period, 1 the one before it, and so on."
         }
       }
     }

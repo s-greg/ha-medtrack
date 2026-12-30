@@ -98,3 +98,32 @@ get_day:
       selector:
         config_entry:
           integration: medtrack
+
+get_adherence:
+  target:
+    entity:
+      integration: medtrack
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: medtrack
+    period:
+      required: false
+      default: week
+      selector:
+        select:
+          options:
+            - week
+            - month
+            - 14_days
+          translation_key: period
+    offset:
+      required: false
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 1000
+          mode: box

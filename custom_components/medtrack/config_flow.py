@@ -33,6 +33,7 @@ from homeassistant.helpers.selector import (
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
+    TimeSelector,
 )
 from homeassistant.util import dt as dt_util
 import probatio
@@ -59,9 +60,13 @@ from .const import (
     CONF_REQUIRE_UNLOCK,
     CONF_REREMIND_INTERVAL,
     CONF_SNOOZE_LENGTH,
+    CONF_SUMMARY_DAY,
+    CONF_SUMMARY_PATH,
+    CONF_SUMMARY_TIME,
     CONF_TAP_PATH,
     CONF_TIMES,
     CONF_UNIT,
+    CONF_WEEKLY_SUMMARY,
     DEFAULT_CRITICAL_VOLUME,
     DEFAULT_EARLY_TAKE_WINDOW,
     DEFAULT_HISTORY_RETENTION,
@@ -74,7 +79,10 @@ from .const import (
     DEFAULT_REQUIRE_UNLOCK,
     DEFAULT_REREMIND_INTERVAL,
     DEFAULT_SNOOZE_LENGTH,
+    DEFAULT_SUMMARY_DAY,
+    DEFAULT_SUMMARY_TIME,
     DEFAULT_UNIT,
+    DEFAULT_WEEKLY_SUMMARY,
     DOMAIN,
     OVERRIDE_KEYS,
     RANGE_CRITICAL_VOLUME,
@@ -229,6 +237,23 @@ def hub_settings_schema(targets: list[SelectOptionDict]) -> probatio.Schema:
             probatio.Required(
                 CONF_HOME_FALLBACK, default=DEFAULT_HOME_FALLBACK
             ): _int_selector(RANGE_HOME_FALLBACK, "h"),
+            # Weekly summary notification (spec §15).
+            probatio.Required(
+                CONF_WEEKLY_SUMMARY, default=DEFAULT_WEEKLY_SUMMARY
+            ): BooleanSelector(),
+            probatio.Required(
+                CONF_SUMMARY_DAY, default=DEFAULT_SUMMARY_DAY
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=list(WEEKDAYS),
+                    translation_key="weekday",
+                    mode=SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            probatio.Required(
+                CONF_SUMMARY_TIME, default=DEFAULT_SUMMARY_TIME
+            ): TimeSelector(),
+            probatio.Optional(CONF_SUMMARY_PATH): TextSelector(),
         }
     )
 
@@ -238,18 +263,20 @@ def _validate_hub(
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Validate hub settings beyond what the selectors check.
 
-    Returns (options to store, errors). An empty tap page is not stored.
+    Returns (options to store, errors). Empty pages are not stored.
     """
     errors: dict[str, str] = {}
     options = dict(user_input)
     if not options.get(CONF_NOTIFY_TARGETS):
         errors[CONF_NOTIFY_TARGETS] = "no_targets"
-    tap_path = str(options.pop(CONF_TAP_PATH, None) or "").strip()
-    if tap_path:
-        if tap_path.startswith(("/", "http://", "https://")):
-            options[CONF_TAP_PATH] = tap_path
-        else:
-            errors[CONF_TAP_PATH] = "invalid_tap_path"
+    for key in (CONF_TAP_PATH, CONF_SUMMARY_PATH):
+        path = str(options.pop(key, None) or "").strip()
+        if path.startswith(("/", "http://", "https://")):
+            options[key] = path
+        elif path:
+            errors[key] = "invalid_tap_path"
+    if summary_time := options.get(CONF_SUMMARY_TIME):
+        options[CONF_SUMMARY_TIME] = str(summary_time)[:5]  # "HH:MM:SS" -> "HH:MM"
     # A cleared person picker may come back empty; store no key then.
     if person := str(options.pop(CONF_PERSON, None) or "").strip():
         options[CONF_PERSON] = person

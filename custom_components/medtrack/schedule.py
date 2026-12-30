@@ -118,3 +118,16 @@ def daily_push_budget(
         reminders = med.max_reminders or max_reminders
         total += len(med.times) * (reminders + max_snoozes + 1 + int(home_hold))
     return total
+
+
+def weekly_moments(
+    weekday: str, hhmm: str, now: datetime, tz: tzinfo
+) -> tuple[datetime, datetime]:
+    """The last moment (<= now) and the next one (> now) of a weekly time."""
+    today = now.astimezone(tz).date()
+    ahead = (WEEKDAYS.index(weekday) - today.weekday()) % 7
+    moments = [
+        local_to_utc(today + timedelta(days=ahead + 7 * week), hhmm, tz)
+        for week in (-2, -1, 0, 1)
+    ]
+    return max(m for m in moments if m <= now), min(m for m in moments if m > now)

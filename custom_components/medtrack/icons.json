@@ -92,6 +92,9 @@
     },
     "get_day": {
       "service": "mdi:calendar-today"
+    },
+    "get_adherence": {
+      "service": "mdi:chart-timeline-variant"
     }
   }
 }

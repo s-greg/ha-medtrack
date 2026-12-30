@@ -10,7 +10,7 @@ attention; each wake-up processes every due dose and sets the timer again.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, tzinfo
 import logging
@@ -40,6 +40,15 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util, ulid as ulid_util
 
+from .adherence import (
+    AdherenceData,
+    Outcome,
+    Period,
+    adherence,
+    outcomes_from_history,
+    period_bounds,
+    summary_text,
+)
 from .const import (
     DEVICE_PAGE_PATH,
     DOMAIN,
@@ -54,10 +63,13 @@ from .const import (
     STATUS_IDLE,
     STOCK_ENTITY_KEYS,
     SUBENTRY_MEDICATION,
+    SUMMARY_GRACE,
+    SUMMARY_WEEK_PARAM,
     TAKEN_STATES,
     UNDO_WINDOW,
     UNTIL_HOME,
     ActionVerb,
+    CriticalMode,
     DoseState,
     Source,
 )
@@ -74,12 +86,15 @@ from .notifications import (
     parse_action,
     plural_unit,
     reminder_payload,
+    summary_payload,
 )
 from .schedule import (
     daily_push_budget,
     doses_between,
     local_day_bounds,
+    local_to_utc,
     subentry_id_from_dose_id,
+    weekly_moments,
 )
 from .store import StoreData, create_store
 
@@ -157,12 +172,18 @@ class MedTrackManager:
         self.doses: dict[str, Dose] = {}
         self.stock_state: dict[str, StockState] = {}
         self.history: list[dict[str, Any]] = []
+        # Medication names by subentry ID, kept after a medication is deleted
+        # so its history still has a name.
+        self._names: dict[str, str] = {}
         self._last_seen: datetime | None = None
+        # When the weekly summary was last dealt with (None = it is off).
+        self._last_summary: datetime | None = None
         self._store = create_store(hass, entry.entry_id)
         self._notifier = Notifier(hass, entry.entry_id, self.settings.notify_targets)
         self._lock = asyncio.Lock()
         self._unsub_timer: CALLBACK_TYPE | None = None
         self._unsub_person: CALLBACK_TYPE | None = None
+        self._unsub_summary: CALLBACK_TYPE | None = None
         self._unsubs: list[Callable[[], None]] = []
         # Set on shutdown: nothing may run, send or save after that (an
         # unloaded copy must never keep a timer and overwrite newer data).
@@ -204,6 +225,7 @@ class MedTrackManager:
         self._check_rate_budget()
         for med in self.medications.values():
             await self._async_check_low_stock(med)
+        self._remember_names()
         await self._async_save()
         self._track_person()
 
@@ -218,6 +240,7 @@ class MedTrackManager:
             )
         )
         self._schedule_wakeup(now)
+        self._schedule_summary(now)
 
     async def async_shutdown(self) -> None:
         """Stop timers and listeners and write the final state.
@@ -230,6 +253,7 @@ class MedTrackManager:
             unsub()
         self._unsubs.clear()
         self._untrack_person()
+        self._cancel_summary()
         self._cancel_timer()
         async with self._lock:
             self._cancel_timer()
@@ -254,7 +278,11 @@ class MedTrackManager:
                 self._title = entry.title
                 self._rename_device(entry.entry_id, entry.title)
             if dict(entry.options) != self._options:
+                summary = self._summary_settings()
                 self._apply_options()
+                if self._summary_settings() != summary:
+                    self._last_summary = None  # start counting from now
+                    self._schedule_summary(now)
                 if not self._can_hold() or self._person_home():
                     self._release_holds(now)
             current = _medication_config(entry)
@@ -275,6 +303,7 @@ class MedTrackManager:
                 self.refill_input[sid] = self.medications[sid].refill_amount
                 self._apply_config_stock(sid, now)
             self._subentry_config = current
+            self._remember_names()
             for med in self.medications.values():
                 await self._async_check_low_stock(med)
             self._extend_horizon(now)
@@ -478,6 +507,12 @@ class MedTrackManager:
             sid: StockState(**raw) for sid, raw in data.get("medications", {}).items()
         }
         self.history = list(data.get("history", []))
+        self._names = dict(data.get("names", {}))
+        self._last_summary = (
+            datetime.fromisoformat(data["last_summary"])
+            if data.get("last_summary")
+            else None
+        )
 
     @callback
     def _data(self) -> StoreData:
@@ -495,6 +530,10 @@ class MedTrackManager:
                 if sid in self.medications
             },
             "history": self.history,
+            "names": self._names,
+            "last_summary": self._last_summary.isoformat()
+            if self._last_summary
+            else None,
         }
 
     async def _async_save(self) -> None:
@@ -731,6 +770,7 @@ class MedTrackManager:
             now = dt_util.utcnow()
             self._extend_horizon(now)
             self._apply_retention(now)
+            self._remember_names()
             self._schedule_save()
             self._schedule_wakeup(now)
         self.async_notify_entities()
@@ -1569,6 +1609,193 @@ class MedTrackManager:
             med = self.medications.get(record["medication_id"])
             records.append({**record, "medication": med.name if med else None})
         return records
+
+    # --- Adherence (the MedTrack History card, spec §15) -----------------------------
+
+    def _remember_names(self) -> None:
+        """Keep every medication's name for its history. Names of deleted
+        medications go once retention has removed their last record."""
+        in_history = {record["medication_id"] for record in self.history}
+        self._names = {
+            sid: name for sid, name in self._names.items() if sid in in_history
+        } | {sid: med.name for sid, med in self.medications.items()}
+
+    def _outcomes(
+        self, subentry_ids: Collection[str] | None, now: datetime, until: datetime
+    ) -> list[Outcome]:
+        """Every dose in the history with its outcome, plus the running doses
+        and those still to come before `until`."""
+        outcomes = outcomes_from_history(self.history)
+        for med in self.medications.values():
+            for dose in doses_between(med, now, until, self.tz):
+                if (own := self.doses.get(dose.dose_id)) and own.is_active:
+                    continue  # due right now: already in the history
+                known = outcomes.get(dose.dose_id)
+                if known is None or not known.is_final:  # else: taken early
+                    outcomes[dose.dose_id] = Outcome(
+                        dose_id=dose.dose_id,
+                        medication_id=dose.subentry_id,
+                        day=dose.local_date,
+                        time=dose.local_time,
+                        scheduled_at=dose.scheduled_at.isoformat(),
+                        state=DoseState.SCHEDULED,
+                    )
+        # A dose without an end in the history is only open while it is still
+        # running or to come; otherwise its medication was deleted, or its
+        # schedule changed, before it was finished: it does not count.
+        return [
+            outcome
+            for outcome in outcomes.values()
+            if (subentry_ids is None or outcome.medication_id in subentry_ids)
+            and (
+                outcome.is_final
+                or (
+                    (dose := self.doses.get(outcome.dose_id)) is not None
+                    and dose.is_active
+                )
+                or (
+                    outcome.state == DoseState.SCHEDULED
+                    and outcome.medication_id in self.medications
+                    and datetime.fromisoformat(outcome.scheduled_at) >= now
+                )
+            )
+        ]
+
+    def adherence_view(
+        self,
+        period: Period,
+        offset: int = 0,
+        subentry_ids: Collection[str] | None = None,
+    ) -> dict[str, Any]:
+        """Everything the "MedTrack History" card shows about one period,
+        optionally of some medications only. Times are in Home Assistant's
+        time zone. `refresh_at`: see day_view."""
+        now = dt_util.utcnow()
+        today = now.astimezone(self.tz).date()
+        last_day = max(today, period_bounds(period, offset, today)[1])
+        until = local_to_utc(last_day + timedelta(days=1), "00:00", self.tz)
+        outcomes = self._outcomes(subentry_ids, now, until)
+        view = adherence(
+            AdherenceData(
+                outcomes=outcomes,
+                names=self._names,
+                current=self.medications,
+                today=today,
+                missed_after={
+                    sid: int(self._interval(med).total_seconds() // 60)
+                    * self._max_reminders(med)
+                    for sid, med in self.medications.items()
+                },
+                tip_medications={
+                    sid
+                    for sid, med in self.medications.items()
+                    if med.active and med.critical_mode == CriticalMode.NEVER
+                },
+            ),
+            period,
+            offset,
+        )
+        for day in view["days"]:
+            for dose in day["doses"]:
+                for key in ("scheduled_at", "taken_at"):
+                    if dose[key]:
+                        dose[key] = _local_iso(datetime.fromisoformat(dose[key]))
+        dev_reg = dr.async_get(self.hass)
+        return {
+            "entry_id": self.entry.entry_id,
+            "hub": self.entry.title,
+            "now": _local_iso(now),
+            "refresh_at": _local_iso(local_day_bounds(now, self.tz)[1]),
+            **view,
+            # For the card's medication filter.
+            "medications": [
+                {
+                    "medication_id": sid,
+                    "name": med.name,
+                    "device_id": device.id
+                    if (
+                        device := dev_reg.async_get_device_by_identifier(
+                            (DOMAIN, sid), self.entry.entry_id
+                        )
+                    )
+                    else None,
+                    "active": med.active,
+                }
+                for sid, med in sorted(
+                    self.medications.items(), key=lambda item: item[1].name.casefold()
+                )
+            ],
+        }
+
+    # --- Weekly summary (spec §15) ----------------------------------------------------
+
+    def _summary_settings(self) -> tuple[bool, str, str]:
+        settings = self.settings
+        return settings.weekly_summary, settings.summary_day, settings.summary_time
+
+    @callback
+    def _cancel_summary(self) -> None:
+        if self._unsub_summary:
+            self._unsub_summary()
+            self._unsub_summary = None
+
+    @callback
+    def _schedule_summary(self, now: datetime) -> None:
+        """Set the timer for the next summary. One that came due while Home
+        Assistant was down is sent now, unless that is long ago."""
+        self._cancel_summary()
+        if self._stopped:
+            return
+        if not self.settings.weekly_summary:
+            self._last_summary = None
+            return
+        previous, upcoming = weekly_moments(
+            self.settings.summary_day, self.settings.summary_time, now, self.tz
+        )
+        if self._last_summary is None:  # just turned on
+            self._last_summary = now
+        elif self._last_summary < previous and now - previous <= SUMMARY_GRACE:
+            upcoming = now
+        self._unsub_summary = async_track_point_in_utc_time(
+            self.hass, self._async_send_summary, upcoming
+        )
+
+    async def _async_send_summary(self, _now: datetime) -> None:
+        """Send the weekly summary: the last full Monday-Sunday week, or (when
+        sent on a Sunday) this week so far. Nothing without any doses."""
+        async with self._lock:
+            if self._stopped or not self.settings.weekly_summary:
+                return
+            now = dt_util.utcnow()
+            self._last_summary = now
+            today = now.astimezone(self.tz).date()
+            so_far = today.weekday() == 6
+            start, end = period_bounds(Period.WEEK, 0 if so_far else 1, today)
+            message = summary_text(
+                outcome
+                for outcome in outcomes_from_history(self.history).values()
+                if start <= outcome.day <= end
+            )
+            if message is not None:
+                await self._notifier.async_send(
+                    summary_payload(
+                        self.entry.entry_id,
+                        message,
+                        so_far=so_far,
+                        url=self._summary_url(start.isoformat()),
+                    )
+                )
+            await self._async_save()
+            self._schedule_summary(now)
+
+    def _summary_url(self, week: str) -> str | None:
+        """The page with the History card, opened on the summary's week."""
+        path = self.settings.summary_path or self.settings.tap_path
+        if path is None:
+            return None
+        path, hash_sign, fragment = path.partition("#")
+        separator = "&" if "?" in path else "?"
+        return f"{path}{separator}{SUMMARY_WEEK_PARAM}={week}{hash_sign}{fragment}"
 
     # --- Day view (the dashboard card) ------------------------------------------------
 

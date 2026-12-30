@@ -65,6 +65,9 @@ These were checked against the Companion App docs (companion.home-assistant.io) 
 | Person | `person` entity (optional) | empty | For "Remind me at home" (§5.1); empty = feature off. Redacted in diagnostics |
 | Offer "Remind me at home" | bool | true | |
 | Remind anyway after | hours (1–24) | 4 | Longest a dose waits for the person to get home |
+| Weekly summary notification | bool | false | §15 |
+| Summary day / time | weekday / time | Monday / 09:00 | |
+| Page to open from the summary | text (optional) | empty | Path or full URL; empty = the page for reminders |
 
 ### 4.2 Medication (subentry flow + reconfigure)
 
@@ -206,6 +209,7 @@ All target exactly one medication via `device_id` or `entity_id` of one of its e
 | `medtrack.undo_last` | — | Reverts the medication's last taken/skipped/refill (within 24 h, not by the system), restores stock (unless a stock correction came after it). A reverted dose before its time is scheduled again; inside its reminder window it goes back to `pending` and the reminder is re-sent; otherwise (or if it was taken late, or a newer dose has started) it is `missed` again with its "Taken late" notification. Repeating undo goes further back. `set_stock` is not undoable. Logged as an `undo` record with `undone_id` |
 | `medtrack.get_history` | `start`, `end` optional, optional medication | **Returns a response** (`SupportsResponse.ONLY`): `{records: [...]}`, oldest first, each record plus `medication` (current name, None if deleted); used by automations and dashboards |
 | `medtrack.get_day` | `config_entry_id` optional (required with several hubs) | **Returns a response** (`SupportsResponse.ONLY`): today's doses of one hub with per-dose `can_take` / `can_skip` / `can_snooze` / `can_undo`, per-medication stock and undo details, refills today, `taken` / `total` and `refresh_at`; used by the dashboard card (§14) |
+| `medtrack.get_adherence` | `period` (`week` / `month` / `14_days`, default week), `offset` (0 = current), `config_entry_id` optional; optional medications as target (the hub device = everything) | **Returns a response** (`SupportsResponse.ONLY`), see §15 |
 
 ## 10. History (Store)
 
@@ -267,3 +271,25 @@ Decided with the owner (design A, `docs/design/A-today-timeline.html`; read for 
 - The card is shipped inside the integration (no separate HACS repo): MedTrack serves the JS file and loads it in the frontend automatically, cache-busted with the version number. Known limit (found in 6c): HA renders the list of extra modules into the page when the page is loaded, and serves pages before custom integrations are set up; a page opened while HA is still starting therefore never loads the card until it is reloaded. Fixed in v1.2.0 (found in live QA): the frontend replaces `window.customElements` with a scoped-registry polyfill while it boots; a card file served from the browser cache could run before that and define the card in the replaced registry, so dashboards could not find it ("Custom element doesn't exist", seen mostly in the Companion App). The card now defines itself only once the frontend has registered `<home-assistant>` (15 s fallback). Doses taken late show an amber check; the refill dialog uses the plural unit (`unit_plural` in `get_day`). v1.2.0: a dose waiting for home (`waiting_for_home`) shows "Waiting until you're home", the remind-anyway time, and Taken / Skip (`can_snooze` false); a dose from an earlier day that is still running is listed first (`earlier_day`, not counted in taken / total).
 - Plain JavaScript web component, no build step; visual editor (choose the hub), card picker entry, grid sizing; HA theme variables (light and dark); tap targets at least 44 px; works at iPhone width.
 - The card stays thin: `medtrack.get_day` (§9) computes everything; the card fetches it on load, whenever a MedTrack entity changes, when the state of the hub's person changes (`person` in `get_day`, set while "Remind me at home" is on, so the button appears when the person leaves), and at the returned `refresh_at`.
+
+## 15. Adherence history (v1.3.0)
+
+Computed from the history store by pure functions in `adherence.py`; nothing extra is stored except medication names (`names`, kept while the history has records of that medication) and the time of the last summary (`last_summary`).
+
+**Counting rules (owner decisions):**
+
+- The final outcome of a dose counts; undone actions do not. On time = `taken` (before it was marked missed), late = `taken_late`.
+- Taken % = (on time + late) / (due − skipped); on-time % has the same base. 100% is only shown when it is everything.
+- A dose belongs to its nominal local date (from the dose ID). Weeks start on Monday. Minutes from schedule to taken are real minutes (DST safe), negative when taken early. Typical delay = median of all taken doses, late ones included.
+- Running and upcoming doses are "open" and do not count. Doses that were never finished (medication deleted) do not count.
+- Streak = consecutive days without a missed dose. Days without doses neither add nor break; today counts once all its doses are finished, a missed dose ends the streak at once. Computed over the whole history, not the period.
+- Paused, not-yet-added and unknown (downtime over 48 h) doses do not exist: those days are empty.
+- Deleted medications keep counting; without a stored name `medication` is null ("Removed medication").
+- Change vs the previous period: difference in points of the percentages as shown; null with fewer than 5 counted doses in either period, or when the history does not cover the whole previous period.
+- Insights (at most 2) state facts, only for clear patterns: at least 3 late doses at one time of day, over half of all late ones and more than twice the rate elsewhere; missed doses that all share one part of one day, or at least 3 (two thirds) at one time, weekday or medication; otherwise "Every dose was taken on time" / "No doses missed" from 5 doses. The only tip is a reminder setting (critical alerts for the last reminder, when a medication involved never uses them). Never suggest moving a dose time.
+
+**Response:** `start`, `end`, `totals`, `previous`, `change`, `streak` (`current`, `best`), `days` (each with `status` and `doses`: state, `scheduled_at`, `taken_at`, `minutes`), `slots` (medication + time), `by_medication`, `by_time`, `insights`, `medications`, `has_previous`, `history_start`, `refresh_at`.
+
+**Card "MedTrack History"** (`medtrack-history-card.js`, own file with its own hash in the URL): views Week, Month and Timing ("When you took it", 14 days) with previous / next; Month has a medication filter and a tapped day opens its week. The Timing chart draws the reminder period and the "marked missed" line from the settings (interval × max reminders). Symbols, also on the Today card: filled check in the primary colour = on time, amber check = late, error-coloured ring with × = missed, grey ring with dash = skipped. Theme variables only.
+
+**Weekly summary:** hub options, off by default. Text only, sent to all phones with interruption level `active`, tag `medtrack_summary_<entry_id>`. Covers the last full Monday–Sunday week; on Sunday "your week so far". Nothing is sent for a week without finished doses. A summary that came due while HA was off is sent up to 12 hours later. Tapping opens the summary page with `?medtrack_week=<Monday>`, which makes the card show that week (the card removes the parameter from the address again).

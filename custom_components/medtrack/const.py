@@ -33,6 +33,11 @@ CONF_TAP_PATH: Final = "tap_path"
 CONF_PERSON: Final = "person"
 CONF_HOME_REMINDER: Final = "home_reminder"
 CONF_HOME_FALLBACK: Final = "home_fallback"  # hours
+# Weekly summary notification (off by default).
+CONF_WEEKLY_SUMMARY: Final = "weekly_summary"
+CONF_SUMMARY_DAY: Final = "summary_day"
+CONF_SUMMARY_TIME: Final = "summary_time"  # "HH:MM"
+CONF_SUMMARY_PATH: Final = "summary_path"
 
 DEFAULT_REREMIND_INTERVAL: Final = 10
 DEFAULT_MAX_REMINDERS: Final = 4
@@ -44,6 +49,9 @@ DEFAULT_CRITICAL_VOLUME: Final = 1.0
 DEFAULT_HISTORY_RETENTION: Final = 0
 DEFAULT_HOME_REMINDER: Final = True
 DEFAULT_HOME_FALLBACK: Final = 4
+DEFAULT_WEEKLY_SUMMARY: Final = False
+DEFAULT_SUMMARY_DAY: Final = "mon"
+DEFAULT_SUMMARY_TIME: Final = "09:00"
 
 # (min, max) ranges, inclusive.
 RANGE_REREMIND_INTERVAL: Final = (1, 120)
@@ -178,6 +186,13 @@ STOCK_ENTITY_KEYS: Final = (
 
 # Low-stock notification tag: medtrack_lowstock_<subentry_id>
 LOW_STOCK_TAG_PREFIX: Final = f"{TAG_PREFIX}lowstock_"
+# Weekly summary notification tag: medtrack_summary_<entry_id>
+SUMMARY_TAG_PREFIX: Final = f"{TAG_PREFIX}summary_"
+# A summary that came due while Home Assistant was down is still sent this
+# long after its time.
+SUMMARY_GRACE: Final = timedelta(hours=12)
+# Query parameter that makes the MedTrack History card open on that week.
+SUMMARY_WEEK_PARAM: Final = "medtrack_week"
 # undo_last only reverts records younger than this.
 UNDO_WINDOW: Final = timedelta(hours=24)
 # Records returned by diagnostics.
@@ -192,6 +207,7 @@ SERVICE_SET_STOCK: Final = "set_stock"
 SERVICE_UNDO_LAST: Final = "undo_last"
 SERVICE_GET_HISTORY: Final = "get_history"
 SERVICE_GET_DAY: Final = "get_day"
+SERVICE_GET_ADHERENCE: Final = "get_adherence"
 SERVICE_REMIND_AT_HOME: Final = "remind_at_home"
 ATTR_DOSE_ID: Final = "dose_id"
 ATTR_MINUTES: Final = "minutes"
@@ -199,6 +215,8 @@ ATTR_AMOUNT: Final = "amount"
 ATTR_START: Final = "start"
 ATTR_END: Final = "end"
 ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
+ATTR_PERIOD: Final = "period"
+ATTR_OFFSET: Final = "offset"
 
 # Values of the per-medication status sensor (state of the most recent dose).
 STATUS_IDLE: Final = "idle"

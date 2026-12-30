@@ -28,15 +28,19 @@ from homeassistant.helpers import (
 from homeassistant.util import dt as dt_util
 import probatio
 
+from .adherence import Period
 from .const import (
     ATTR_AMOUNT,
     ATTR_CONFIG_ENTRY_ID,
     ATTR_DOSE_ID,
     ATTR_END,
     ATTR_MINUTES,
+    ATTR_OFFSET,
+    ATTR_PERIOD,
     ATTR_START,
     DOMAIN,
     RANGE_SNOOZE_LENGTH,
+    SERVICE_GET_ADHERENCE,
     SERVICE_GET_DAY,
     SERVICE_GET_HISTORY,
     SERVICE_REFILL,
@@ -95,6 +99,18 @@ HISTORY_SCHEMA = probatio.Schema(
 )
 
 DAY_SCHEMA = probatio.Schema({probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string})
+ADHERENCE_SCHEMA = probatio.Schema(
+    {
+        **TARGET_FIELDS,
+        probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        probatio.Optional(ATTR_PERIOD, default=Period.WEEK.value): probatio.All(
+            probatio.In([period.value for period in Period]), probatio.Coerce(Period)
+        ),
+        probatio.Optional(ATTR_OFFSET, default=0): probatio.All(
+            probatio.Coerce(int), probatio.Range(min=0, max=1000)
+        ),
+    }
+)
 
 type Target = tuple[MedTrackManager, str]
 
@@ -153,6 +169,18 @@ def _resolve(hass: HomeAssistant, call: ServiceCall) -> tuple[list[Target], bool
             found.update((sid, (manager, sid)) for sid in manager.medications)
 
     return list(found.values()), bool(device_ids or entity_ids)
+
+
+def _targets_hub(call: ServiceCall, manager: MedTrackManager) -> bool:
+    """Whether the call names the hub's own device or one of its entities."""
+    hub = dr.async_get(call.hass).async_get_device_by_identifier(
+        (DOMAIN, manager.entry.entry_id), manager.entry.entry_id
+    )
+    ent_reg = er.async_get(call.hass)
+    return (hub is not None and hub.id in call.data.get(ATTR_DEVICE_ID, [])) or any(
+        entity is not None and entity.config_subentry_id is None
+        for entity in map(ent_reg.async_get, call.data.get(ATTR_ENTITY_ID, []))
+    )
 
 
 def _single(hass: HomeAssistant, call: ServiceCall) -> Target:
@@ -271,16 +299,42 @@ async def _get_history(call: ServiceCall) -> ServiceResponse:
     return {"records": records}
 
 
-async def _get_day(call: ServiceCall) -> ServiceResponse:
-    """Today's doses of one hub, as shown by the MedTrack Today card."""
+def _hub(call: ServiceCall) -> MedTrackManager:
+    """The hub named by config_entry_id, or the only one."""
     managers = _managers(call.hass)
     if entry_id := call.data.get(ATTR_CONFIG_ENTRY_ID):
         if entry_id not in managers:
             raise _error("unknown_hub")
-        return managers[entry_id].day_view()
+        return managers[entry_id]
     if len(managers) != 1:
         raise _error("single_hub")
-    return next(iter(managers.values())).day_view()
+    return next(iter(managers.values()))
+
+
+async def _get_day(call: ServiceCall) -> ServiceResponse:
+    """Today's doses of one hub, as shown by the MedTrack Today card."""
+    return _hub(call).day_view()
+
+
+async def _get_adherence(call: ServiceCall) -> ServiceResponse:
+    """How one hub's doses went in a week, month or 14 days, optionally of
+    the targeted medications only. Targeting the hub itself means everything,
+    deleted medications included."""
+    targets, targeted = _resolve(call.hass, call)
+    sids: set[str] | None = None
+    if targeted and targets:
+        hubs = {manager.entry.entry_id: manager for manager, _ in targets}
+        if len(hubs) != 1:
+            raise _error("single_hub")
+        [manager] = hubs.values()
+        sids = {sid for _, sid in targets}
+        if sids == set(manager.medications) and _targets_hub(call, manager):
+            sids = None
+        if call.data.get(ATTR_CONFIG_ENTRY_ID, manager.entry.entry_id) not in hubs:
+            raise _error("single_hub")
+    else:
+        manager = _hub(call)
+    return manager.adherence_view(call.data[ATTR_PERIOD], call.data[ATTR_OFFSET], sids)
 
 
 @callback
@@ -322,5 +376,12 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_GET_DAY,
         _get_day,
         schema=DAY_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    register(
+        DOMAIN,
+        SERVICE_GET_ADHERENCE,
+        _get_adherence,
+        schema=ADHERENCE_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )

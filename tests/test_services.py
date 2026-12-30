@@ -458,6 +458,7 @@ def test_action_descriptions_match_strings() -> None:
             "set_stock",
             "undo_last",
             "get_history",
+            "get_adherence",
             "get_day",
         }
     )

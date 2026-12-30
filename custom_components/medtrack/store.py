@@ -15,6 +15,8 @@ from .const import DOMAIN, STORAGE_MINOR_VERSION, STORAGE_VERSION
 #   "doses": [Dose.as_dict(), ...]   (everything except not-yet-due doses),
 #   "medications": {subentry_id: {"stock", "config_stock", "low_stock_alerted"}},
 #   "history": [record, ...]          (spec §10)
+#   "names": {subentry_id: name}      (since 1.3.0; also of deleted medications)
+#   "last_summary": ISO UTC time      (since 1.3.0; None while the summary is off)
 # }
 type StoreData = dict[str, Any]
 
@@ -27,7 +29,8 @@ class MedTrackStore(Store[StoreData]):
     ) -> StoreData:
         """Migrate stored data to the current schema.
 
-        Only version 1 exists so far; add steps here when the layout changes.
+        Only version 1 exists so far (keys added since are optional); add
+        steps here when the layout changes.
         """
         return old_data
 

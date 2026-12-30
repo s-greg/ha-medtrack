@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.0 (unreleased)
+
+- New **MedTrack History** dashboard card with three views: **Week** (every
+  dose as a symbol), **Month** (calendar, streak and a line per medication)
+  and **When you took it** (minutes after the scheduled time, last 14 days).
+  Arrows go to earlier periods. It works with the history you already have.
+- New `medtrack.get_adherence` action with the same numbers, for automations
+  and other cards.
+- New optional **weekly summary** notification (off by default): day, time
+  and the page it opens are hub settings under **Configure**.
+- The Today card uses the same symbols as the History card: filled check (on
+  time), amber check (late), red ring with × (missed), grey ring with a dash
+  (skipped).
+- MedTrack now remembers the names of deleted medications for the history.
+  Those deleted earlier are shown as "Removed medication".
+
 ## 1.2.1 (2026-12-30)
 
 - Changing a MedTrack entity ID (Settings → Entities) is now done in place on

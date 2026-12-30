@@ -64,7 +64,8 @@ const T = {
 const ICONS = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  skip: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
+  dash: '<path d="M7 12h10"/>',
+  cross: '<path d="m7 7 10 10"/><path d="M17 7 7 17"/>',
   alert:
     '<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
   plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
@@ -115,12 +116,14 @@ const STYLE = `
   .row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; box-sizing: border-box; padding: 12px 14px; background: none; border: none; border-radius: 16px; text-align: left; }
   button.row { cursor: pointer; }
   .icon { width: 36px; height: 36px; border-radius: 18px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; }
-  .icon.done { background: color-mix(in srgb, var(--primary-color) 14%, transparent); color: var(--primary-color); }
+  /* The same four symbols as in the MedTrack History card. */
+  .icon.done { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .icon.refill { background: color-mix(in srgb, var(--primary-color) 14%, transparent); color: var(--primary-color); }
   .icon.active { background: color-mix(in srgb, var(--warning-color) 16%, transparent); color: var(--warning-color); }
-  .icon.late { background: color-mix(in srgb, var(--warning-color) 16%, transparent); color: var(--warning-color); }
+  .icon.late { background: var(--warning-color); color: rgba(0, 0, 0, 0.8); }
   .item.late .sub { color: var(--warning-color); }
-  .icon.missed { background: color-mix(in srgb, var(--error-color) 14%, transparent); color: var(--error-color); }
-  .icon.skipped { background: var(--secondary-background-color); color: var(--secondary-text-color); }
+  .icon.missed { border: 2.5px solid var(--error-color); color: var(--error-color); }
+  .icon.skipped { border: 2.5px solid color-mix(in srgb, var(--secondary-text-color) 75%, transparent); color: var(--secondary-text-color); }
   .icon.upcoming { border: 2px dashed var(--divider-color); }
   .text { flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
@@ -528,10 +531,10 @@ class MedTrackTodayCard extends HTMLElement {
         [icon, cls, sub] = ["check", "late", `${d.quantity} \u00b7 ${T.takenLate(hhmm(d.taken_at))}`];
         break;
       case "skipped":
-        [icon, cls, sub] = ["skip", "skipped", `${d.quantity} \u00b7 ${T.skipped(hhmm(d.resolved_at))}`];
+        [icon, cls, sub] = ["dash", "skipped", `${d.quantity} \u00b7 ${T.skipped(hhmm(d.resolved_at))}`];
         break;
       case "missed":
-        [icon, cls, sub] = ["alert", "missed", `${d.quantity} \u00b7 ${T.missed}`];
+        [icon, cls, sub] = ["cross", "missed", `${d.quantity} \u00b7 ${T.missed}`];
         if (d.can_take) buttons.push(this._button(T.btnTakenLate, "take", doseAttr, true));
         break;
       case "pending":
@@ -572,7 +575,7 @@ class MedTrackTodayCard extends HTMLElement {
     return this._item({
       key,
       icon: "plus",
-      cls: "done",
+      cls: "refill",
       name: r.medication,
       sub: T.refilled(r.quantity),
       details: [],
@@ -583,7 +586,7 @@ class MedTrackTodayCard extends HTMLElement {
   }
 
   _item({ key, icon, cls, name, sub, details, buttons, tappable, open }) {
-    const inner = `<span class="icon ${cls}">${icon ? svg(icon) : ""}</span>
+    const inner = `<span class="icon ${cls}">${icon ? svg(icon, ["check", "dash", "cross"].includes(icon) ? 24 : 18) : ""}</span>
       <span class="text"><span class="name">${esc(name)}</span><span class="sub">${esc(sub)}</span></span>`;
     const row = tappable
       ? `<button class="row" data-action="toggle" data-key="${esc(key)}" aria-expanded="${open}">${inner}</button>`

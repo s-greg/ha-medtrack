@@ -16,9 +16,11 @@ from .const import (
     LOW_STOCK_TAG_PREFIX,
     NOTIFY_GROUP,
     NOTIFY_TIMEOUT,
+    SUMMARY_TAG_PREFIX,
     TAG_PREFIX,
     ActionVerb,
     CriticalMode,
+    InterruptionLevel,
 )
 from .models import Dose, HubSettings, Medication
 from .targets import target_label
@@ -239,6 +241,25 @@ def low_stock_payload(
         data["url"] = url
     return {
         "title": f"Low stock: {medication.name}",
+        "message": message,
+        "data": data,
+    }
+
+
+def summary_payload(
+    entry_id: str, message: str, *, so_far: bool, url: str | None = None
+) -> dict[str, Any]:
+    """Service data for the weekly summary (spec §15): quiet, text only."""
+    data: dict[str, Any] = {
+        "tag": f"{SUMMARY_TAG_PREFIX}{entry_id}",
+        "group": NOTIFY_GROUP,
+        "push": {"interruption-level": InterruptionLevel.ACTIVE.value},
+    }
+    if url:
+        data["url"] = url
+        data["actions"] = [{"action": "URI", "title": "Open weekly report", "uri": url}]
+    return {
+        "title": f"MedTrack · your week{' so far' if so_far else ''}",
         "message": message,
         "data": data,
     }

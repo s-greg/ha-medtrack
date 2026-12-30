@@ -308,3 +308,35 @@ async def test_remove_medication(
     )
     assert ent_reg.async_get("sensor.metformin_stock") is None
     assert hass.states.get("sensor.metformin_stock") is None
+
+
+@pytest.mark.usefixtures("notify_calls")
+async def test_weekly_summary_options(
+    hass: HomeAssistant, hub_entry: MockConfigEntry
+) -> None:
+    """Off by default; the time is stored as HH:MM and the page is checked."""
+    assert await hass.config_entries.async_setup(hub_entry.entry_id)
+    await hass.async_block_till_done()
+    assert not hub_entry.runtime_data.settings.weekly_summary
+
+    result = await hass.config_entries.options.async_init(hub_entry.entry_id)
+    summary = {
+        "weekly_summary": True,
+        "summary_day": "sun",
+        "summary_time": "20:30:00",
+        "summary_path": "lovelace/pills",
+    }
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], HUB_OPTIONS | summary
+    )
+    assert result["errors"] == {"summary_path": "invalid_tap_path"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        HUB_OPTIONS | summary | {"summary_path": " /lovelace/pills "},
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    settings = hub_entry.runtime_data.settings
+    assert settings.weekly_summary
+    assert (settings.summary_day, settings.summary_time) == ("sun", "20:30")
+    assert settings.summary_path == "/lovelace/pills"
