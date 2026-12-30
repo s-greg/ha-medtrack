@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.1 (2026-12-30)
 
 - Changing a MedTrack entity ID (Settings → Entities) is now done in place on
   Home Assistant 2026.11 and newer, as Home Assistant asks of integrations
